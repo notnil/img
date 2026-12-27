@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"unsafe"
 
 	"github.com/notnil/img/internal/par"
 )
@@ -112,5 +113,46 @@ func swapScalar(dst, src []byte) {
 	for i := 0; i+4 <= len(src); i += 4 {
 		s, d := src[i:i+4], dst[i:i+4]
 		d[0], d[1], d[2], d[3] = s[2], s[1], s[0], s[3]
+	}
+}
+
+// Words returns p, whose length must be a multiple of 4, as 32-bit words in
+// native byte order. p must be aligned, as freshly made slices are.
+func Words(p []byte) []uint32 {
+	if len(p) == 0 {
+		return nil
+	}
+	return unsafe.Slice((*uint32)(unsafe.Pointer(&p[0])), len(p)/4)
+}
+
+var littleEndian = binary.NativeEndian.Uint16([]byte{1, 0}) == 1
+
+// FromARGB stores 0xAARRGGBB words as RGBA bytes. dst and src may be the same
+// memory.
+func FromARGB(dst []byte, src []uint32) {
+	if len(src) == 0 {
+		return
+	}
+	if littleEndian {
+		SwapRB(dst, unsafe.Slice((*byte)(unsafe.Pointer(&src[0])), 4*len(src)))
+		return
+	}
+	for i, v := range src {
+		binary.BigEndian.PutUint32(dst[4*i:], v<<8|v>>24)
+	}
+}
+
+// ToARGB is the inverse of FromARGB.
+func ToARGB(dst []uint32, src []byte) {
+	if len(dst) == 0 {
+		return
+	}
+	if littleEndian {
+		SwapRB(unsafe.Slice((*byte)(unsafe.Pointer(&dst[0])), 4*len(dst)), src)
+		return
+	}
+	for i := range dst {
+		v := binary.BigEndian.Uint32(src[4*i:])
+		dst[i] = v>>8 | v<<24
 	}
 }

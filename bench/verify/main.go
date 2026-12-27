@@ -23,10 +23,11 @@ import (
 	"github.com/notnil/img/png"
 	"github.com/notnil/img/qoi"
 	"github.com/notnil/img/tiff"
+	"github.com/notnil/img/webp"
 )
 
 var decoders = map[string]func([]byte) (image.Image, error){
-	"png": png.DecodeBytes, "jpeg": jpeg.DecodeBytes, "qoi": qoi.DecodeBytes, "bmp": bmp.DecodeBytes, "gif": gif.DecodeBytes, "tiff": tiff.DecodeBytes,
+	"png": png.DecodeBytes, "jpeg": jpeg.DecodeBytes, "qoi": qoi.DecodeBytes, "bmp": bmp.DecodeBytes, "webp": webp.DecodeBytes, "gif": gif.DecodeBytes, "tiff": tiff.DecodeBytes,
 }
 
 func main() {

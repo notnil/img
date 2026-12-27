@@ -11,6 +11,10 @@ require (
 	golang.org/x/image v0.49.0
 )
 
-require github.com/klauspost/compress v1.20.5 // indirect
+require (
+	github.com/deepteams/webp v1.2.9 // indirect
+	github.com/gen2brain/vpx v0.4.1 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
+)
 
 replace github.com/notnil/img => ../

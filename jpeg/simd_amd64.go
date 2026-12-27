@@ -9,13 +9,25 @@ import (
 
 var hasAVX2 = archsimd.X86.AVX2()
 
-// join interleaves two vectors of eight values into one of eight pairs.
-func join(a, b archsimd.Int16x8) archsimd.Int16x16 {
-	var v archsimd.Int16x16
-	return v.SetLo(a.InterleaveLo(b)).SetHi(a.InterleaveHi(b))
+// The transforms below keep every value in 256-bit registers. The compiler
+// spills 128-bit vectors with legacy SSE moves, which stall for a hundred
+// cycles or more while the upper halves of the registers are in use.
+
+var (
+	narrow     = [32]int8{0, 2, 4, 6, 8, 10, 12, 14, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 2, 4, 6, 8, 10, 12, 14}
+	swapMiddle = [8]uint32{0, 1, 4, 5, 2, 3, 6, 7}
+	interleave = [32]int8{0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15, 0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15}
+)
+
+// pairs interleaves the two 128-bit halves of v.
+func pairs(v archsimd.Int16x16, ord archsimd.Uint32x8, il archsimd.Int8x32) archsimd.Int16x16 {
+	return v.AsUint32x8().Permute(ord).AsUint8x32().PermuteOrZeroGrouped(il).AsInt16x16()
 }
 
-var narrow = [32]int8{0, 2, 4, 6, 8, 10, 12, 14, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 2, 4, 6, 8, 10, 12, 14}
+func rows(a, b []int16) archsimd.Int16x16 {
+	var v archsimd.Int16x16
+	return v.SetLo(archsimd.LoadInt16x8Array((*[8]int16)(a))).SetHi(archsimd.LoadInt16x8Array((*[8]int16)(b)))
+}
 
 // idct computes libjpeg's accurate inverse DCT of the dequantized block b and
 // stores the clamped samples.
@@ -28,31 +40,30 @@ func idct(dst []byte, stride int, b *[64]int16) {
 	if stride < 0 {
 		panic("jpeg: negative stride")
 	}
-	r0 := archsimd.LoadInt16x8Array((*[8]int16)(b[0:]))
-	r1 := archsimd.LoadInt16x8Array((*[8]int16)(b[8:]))
-	r2 := archsimd.LoadInt16x8Array((*[8]int16)(b[16:]))
-	r3 := archsimd.LoadInt16x8Array((*[8]int16)(b[24:]))
-	r4 := archsimd.LoadInt16x8Array((*[8]int16)(b[32:]))
-	r5 := archsimd.LoadInt16x8Array((*[8]int16)(b[40:]))
-	r6 := archsimd.LoadInt16x8Array((*[8]int16)(b[48:]))
-	r7 := archsimd.LoadInt16x8Array((*[8]int16)(b[56:]))
+	ord, il := archsimd.LoadUint32x8Array(&swapMiddle), archsimd.LoadInt8x32Array(&interleave)
+	w0 := rows(b[0:], b[32:])
+	w1 := rows(b[8:], b[40:])
+	w2 := rows(b[16:], b[48:])
+	w3 := rows(b[24:], b[56:])
 	arnd := archsimd.BroadcastInt32x8(1 << 10)
 
 	// Even part.
-	ap26 := join(r2, r6)
+	ap26 := pairs(w2, ord, il)
 	ae2 := ap26.DotProductPairs(archsimd.BroadcastInt32x8(-701492911).AsInt16x16())
 	ae3 := ap26.DotProductPairs(archsimd.BroadcastInt32x8(290531791).AsInt16x16())
-	ap04 := join(r0, r4)
+	ap04 := pairs(w0, ord, il)
 	ae0 := ap04.DotProductPairs(archsimd.BroadcastInt32x8(536879104).AsInt16x16()).Add(arnd)
 	ae1 := ap04.DotProductPairs(archsimd.BroadcastInt32x8(-536862720).AsInt16x16()).Add(arnd)
 	ax0, ax3 := ae0.Add(ae3), ae0.Sub(ae3)
 	ax1, ax2 := ae1.Add(ae2), ae1.Sub(ae2)
 	// Odd part.
-	azz := join(r7.Add(r3), r5.Add(r1))
+	as73 := w3.Add(w3.ConcatPermute128Scalars(1, 0, w3))
+	as51 := w1.Add(w1.ConcatPermute128Scalars(1, 0, w1))
+	azz := as73.InterleaveLoGrouped(as51).ConcatPermute128Scalars(0, 3, as73.InterleaveHiGrouped(as51))
 	az3 := azz.DotProductPairs(archsimd.BroadcastInt32x8(631367388).AsInt16x16())
 	az4 := azz.DotProductPairs(archsimd.BroadcastInt32x8(421864865).AsInt16x16())
-	ap71 := join(r7, r1)
-	ap53 := join(r5, r3)
+	ap71 := pairs(w3.ConcatPermute128Scalars(1, 2, w1), ord, il)
+	ap53 := pairs(w1.ConcatPermute128Scalars(1, 2, w3), ord, il)
 	ao0 := ap71.DotProductPairs(archsimd.BroadcastInt32x8(-483136319).AsInt16x16()).Add(az3)
 	ao3 := ap71.DotProductPairs(archsimd.BroadcastInt32x8(322888499).AsInt16x16()).Add(az4)
 	ao1 := ap53.DotProductPairs(archsimd.BroadcastInt32x8(-1375866960).AsInt16x16()).Add(az4)
@@ -69,28 +80,26 @@ func idct(dst []byte, stride int, b *[64]int16) {
 	aw0, aw1 := au0.InterleaveLoGrouped(av0).AsInt16x16(), au0.InterleaveHiGrouped(av0).AsInt16x16()
 	aw2, aw3 := au1.InterleaveLoGrouped(av1).AsInt16x16(), au1.InterleaveHiGrouped(av1).AsInt16x16()
 
-	r0, r4 = aw0.GetLo(), aw0.GetHi()
-	r1, r5 = aw1.GetLo(), aw1.GetHi()
-	r2, r6 = aw2.GetLo(), aw2.GetHi()
-	r3, r7 = aw3.GetLo(), aw3.GetHi()
 	// Rounding, plus the level shift of 128.
 	brnd := archsimd.BroadcastInt32x8(1<<17 + 128<<18)
 
 	// Even part.
-	bp26 := join(r2, r6)
+	bp26 := pairs(aw2, ord, il)
 	be2 := bp26.DotProductPairs(archsimd.BroadcastInt32x8(-701492911).AsInt16x16())
 	be3 := bp26.DotProductPairs(archsimd.BroadcastInt32x8(290531791).AsInt16x16())
-	bp04 := join(r0, r4)
+	bp04 := pairs(aw0, ord, il)
 	be0 := bp04.DotProductPairs(archsimd.BroadcastInt32x8(536879104).AsInt16x16()).Add(brnd)
 	be1 := bp04.DotProductPairs(archsimd.BroadcastInt32x8(-536862720).AsInt16x16()).Add(brnd)
 	bx0, bx3 := be0.Add(be3), be0.Sub(be3)
 	bx1, bx2 := be1.Add(be2), be1.Sub(be2)
 	// Odd part.
-	bzz := join(r7.Add(r3), r5.Add(r1))
+	bs73 := aw3.Add(aw3.ConcatPermute128Scalars(1, 0, aw3))
+	bs51 := aw1.Add(aw1.ConcatPermute128Scalars(1, 0, aw1))
+	bzz := bs73.InterleaveLoGrouped(bs51).ConcatPermute128Scalars(0, 3, bs73.InterleaveHiGrouped(bs51))
 	bz3 := bzz.DotProductPairs(archsimd.BroadcastInt32x8(631367388).AsInt16x16())
 	bz4 := bzz.DotProductPairs(archsimd.BroadcastInt32x8(421864865).AsInt16x16())
-	bp71 := join(r7, r1)
-	bp53 := join(r5, r3)
+	bp71 := pairs(aw3.ConcatPermute128Scalars(1, 2, aw1), ord, il)
+	bp53 := pairs(aw1.ConcatPermute128Scalars(1, 2, aw3), ord, il)
 	bo0 := bp71.DotProductPairs(archsimd.BroadcastInt32x8(-483136319).AsInt16x16()).Add(bz3)
 	bo3 := bp71.DotProductPairs(archsimd.BroadcastInt32x8(322888499).AsInt16x16()).Add(bz4)
 	bo1 := bp53.DotProductPairs(archsimd.BroadcastInt32x8(-1375866960).AsInt16x16()).Add(bz4)
@@ -137,18 +146,12 @@ func fdct(out *[64]int16, src []byte, stride int, q *quantizer) {
 		panic("jpeg: negative stride")
 	}
 	p := unsafe.Pointer(unsafe.SliceData(src))
-	bias := archsimd.BroadcastInt16x8(128)
-	// Rows 0|4, 1|5, 2|6 and 3|7, 8 bits wide, ready for the transpose.
-	m0 := load8(p, 0, bias)
-	m1 := load8(p, stride, bias)
-	m2 := load8(p, 2*stride, bias)
-	m3 := load8(p, 3*stride, bias)
-	m4 := load8(p, 4*stride, bias)
-	m5 := load8(p, 5*stride, bias)
-	m6 := load8(p, 6*stride, bias)
-	m7 := load8(p, 7*stride, bias)
-	// Same layout as the packed output of the transform passes.
-	xA, xB, xC, xD := halves(m0, m1), halves(m2, m3), halves(m4, m5), halves(m6, m7)
+	ord, il := archsimd.LoadUint32x8Array(&swapMiddle), archsimd.LoadInt8x32Array(&interleave)
+	bias := archsimd.BroadcastInt16x16(128)
+	xA := load2(p, 0, stride, bias, ord)
+	xB := load2(p, 2*stride, stride, bias, ord)
+	xC := load2(p, 4*stride, stride, bias, ord)
+	xD := load2(p, 6*stride, stride, bias, ord)
 
 	xt0, xt1 := xA.InterleaveLoGrouped(xB), xA.InterleaveHiGrouped(xB)
 	xt2, xt3 := xC.InterleaveLoGrouped(xD), xC.InterleaveHiGrouped(xD)
@@ -158,36 +161,34 @@ func fdct(out *[64]int16, src []byte, stride int, q *quantizer) {
 	xw2, xw3 := xu1.InterleaveLoGrouped(xv1).AsInt16x16(), xu1.InterleaveHiGrouped(xv1).AsInt16x16()
 
 	arnd := archsimd.BroadcastInt32x8(1 << 10)
-	c0, c4 := xw0.GetLo(), xw0.GetHi()
-	c1, c5 := xw1.GetLo(), xw1.GetHi()
-	c2, c6 := xw2.GetLo(), xw2.GetHi()
-	c3, c7 := xw3.GetLo(), xw3.GetHi()
 
-	as07, ad07 := c0.Add(c7), c0.Sub(c7)
-	as16, ad16 := c1.Add(c6), c1.Sub(c6)
-	as25, ad25 := c2.Add(c5), c2.Sub(c5)
-	as34, ad34 := c3.Add(c4), c3.Sub(c4)
-	as0, as3 := as07.Add(as34), as07.Sub(as34)
-	as1, as2 := as16.Add(as25), as16.Sub(as25)
-	ay0 := as0.Add(as1).ShiftAllLeft(2)
-	ay4 := as0.Sub(as1).ShiftAllLeft(2)
-	ap := join(as2, as3)
-	ay2 := ap.DotProductPairs(archsimd.BroadcastInt32x8(701436241).AsInt16x16()).Add(arnd).ShiftAllRight(11)
-	ay6 := ap.DotProductPairs(archsimd.BroadcastInt32x8(290575920).AsInt16x16()).Add(arnd).ShiftAllRight(11)
-	// d34, d25, d16, d07 are libjpeg's tmp4 to tmp7.
-	azz := join(ad34.Add(ad16), ad25.Add(ad07))
-	az3 := azz.DotProductPairs(archsimd.BroadcastInt32x8(631367388).AsInt16x16()).Add(arnd)
-	az4 := azz.DotProductPairs(archsimd.BroadcastInt32x8(421864865).AsInt16x16()).Add(arnd)
-	ap47 := join(ad34, ad07)
-	ap56 := join(ad25, ad16)
-	ay7 := ap47.DotProductPairs(archsimd.BroadcastInt32x8(-483136319).AsInt16x16()).Add(az3).ShiftAllRight(11)
-	ay1 := ap47.DotProductPairs(archsimd.BroadcastInt32x8(322888499).AsInt16x16()).Add(az4).ShiftAllRight(11)
-	ay5 := ap56.DotProductPairs(archsimd.BroadcastInt32x8(-1375866960).AsInt16x16()).Add(az4).ShiftAllRight(11)
-	ay3 := ap56.DotProductPairs(archsimd.BroadcastInt32x8(273788413).AsInt16x16()).Add(az3).ShiftAllRight(11)
-
-	aA := widen(ay0).SaturateToInt16ConcatGrouped(ay1)
+	ar3 := xw3.ConcatPermute128Scalars(1, 0, xw3)
+	ar2 := xw2.ConcatPermute128Scalars(1, 0, xw2)
+	aS0, aD0 := xw0.Add(ar3), xw0.Sub(ar3) // [s07|s34], [d07|-d34]
+	aS1, aD1 := xw1.Add(ar2), xw1.Sub(ar2) // [s16|s25], [d16|-d25]
+	aq0 := aS0.ConcatPermute128Scalars(1, 0, aS0)
+	aq1 := aS1.ConcatPermute128Scalars(1, 0, aS1)
+	as0, as3 := aS0.Add(aq0), aS0.Sub(aq0) // the low lanes matter
+	as1, as2 := aS1.Add(aq1), aS1.Sub(aq1)
+	ap01 := as0.InterleaveLoGrouped(as1).ConcatPermute128Scalars(0, 2, as0.InterleaveHiGrouped(as1))
+	ay0 := ap01.DotProductPairs(archsimd.BroadcastInt32x8(262148).AsInt16x16())
+	ay4 := ap01.DotProductPairs(archsimd.BroadcastInt32x8(-262140).AsInt16x16())
+	ap23 := as2.InterleaveLoGrouped(as3).ConcatPermute128Scalars(0, 2, as2.InterleaveHiGrouped(as3))
+	ay2 := ap23.DotProductPairs(archsimd.BroadcastInt32x8(701436241).AsInt16x16()).Add(arnd).ShiftAllRight(11)
+	ay6 := ap23.DotProductPairs(archsimd.BroadcastInt32x8(290575920).AsInt16x16()).Add(arnd).ShiftAllRight(11)
+	aE0 := aD0.ConcatPermute128Scalars(1, 0, aD0) // [-d34|d07]
+	azz := pairs(aD1.Sub(aE0), ord, il)           // d16+d34, -(d25+d07)
+	az3 := azz.DotProductPairs(archsimd.BroadcastInt32x8(-631249188).AsInt16x16()).Add(arnd)
+	az4 := azz.DotProductPairs(archsimd.BroadcastInt32x8(-421845599).AsInt16x16()).Add(arnd)
+	ap47 := pairs(aE0, ord, il)
+	ap56 := pairs(aD1.ConcatPermute128Scalars(1, 0, aD1), ord, il)
+	ay7 := ap47.DotProductPairs(archsimd.BroadcastInt32x8(-483192001).AsInt16x16()).Add(az3).ShiftAllRight(11)
+	ay1 := ap47.DotProductPairs(archsimd.BroadcastInt32x8(322837709).AsInt16x16()).Add(az4).ShiftAllRight(11)
+	ay5 := ap56.DotProductPairs(archsimd.BroadcastInt32x8(-1375924144).AsInt16x16()).Add(az4).ShiftAllRight(11)
+	ay3 := ap56.DotProductPairs(archsimd.BroadcastInt32x8(273764867).AsInt16x16()).Add(az3).ShiftAllRight(11)
+	aA := ay0.SaturateToInt16ConcatGrouped(ay1)
 	aB := ay2.SaturateToInt16ConcatGrouped(ay3)
-	aC := widen(ay4).SaturateToInt16ConcatGrouped(ay5)
+	aC := ay4.SaturateToInt16ConcatGrouped(ay5)
 	aD := ay6.SaturateToInt16ConcatGrouped(ay7)
 
 	at0, at1 := aA.InterleaveLoGrouped(aB), aA.InterleaveHiGrouped(aB)
@@ -197,72 +198,59 @@ func fdct(out *[64]int16, src []byte, stride int, q *quantizer) {
 	aw0, aw1 := au0.InterleaveLoGrouped(av0).AsInt16x16(), au0.InterleaveHiGrouped(av0).AsInt16x16()
 	aw2, aw3 := au1.InterleaveLoGrouped(av1).AsInt16x16(), au1.InterleaveHiGrouped(av1).AsInt16x16()
 
-	brnd := archsimd.BroadcastInt32x8(1 << 14)
-	btwo := archsimd.BroadcastInt16x8(2)
-	c0, c4 = aw0.GetLo(), aw0.GetHi()
-	c1, c5 = aw1.GetLo(), aw1.GetHi()
-	c2, c6 = aw2.GetLo(), aw2.GetHi()
-	c3, c7 = aw3.GetLo(), aw3.GetHi()
+	brnd, btwo := archsimd.BroadcastInt32x8(1<<14), archsimd.BroadcastInt32x8(2)
 
-	bs07, bd07 := c0.Add(c7), c0.Sub(c7)
-	bs16, bd16 := c1.Add(c6), c1.Sub(c6)
-	bs25, bd25 := c2.Add(c5), c2.Sub(c5)
-	bs34, bd34 := c3.Add(c4), c3.Sub(c4)
-	bs0, bs3 := bs07.Add(bs34), bs07.Sub(bs34)
-	bs1, bs2 := bs16.Add(bs25), bs16.Sub(bs25)
-	by0 := bs0.Add(bs1).Add(btwo).ShiftAllRight(2)
-	by4 := bs0.Sub(bs1).Add(btwo).ShiftAllRight(2)
-	bp := join(bs2, bs3)
-	by2 := bp.DotProductPairs(archsimd.BroadcastInt32x8(701436241).AsInt16x16()).Add(brnd).ShiftAllRight(15)
-	by6 := bp.DotProductPairs(archsimd.BroadcastInt32x8(290575920).AsInt16x16()).Add(brnd).ShiftAllRight(15)
-	// d34, d25, d16, d07 are libjpeg's tmp4 to tmp7.
-	bzz := join(bd34.Add(bd16), bd25.Add(bd07))
-	bz3 := bzz.DotProductPairs(archsimd.BroadcastInt32x8(631367388).AsInt16x16()).Add(brnd)
-	bz4 := bzz.DotProductPairs(archsimd.BroadcastInt32x8(421864865).AsInt16x16()).Add(brnd)
-	bp47 := join(bd34, bd07)
-	bp56 := join(bd25, bd16)
-	by7 := bp47.DotProductPairs(archsimd.BroadcastInt32x8(-483136319).AsInt16x16()).Add(bz3).ShiftAllRight(15)
-	by1 := bp47.DotProductPairs(archsimd.BroadcastInt32x8(322888499).AsInt16x16()).Add(bz4).ShiftAllRight(15)
-	by5 := bp56.DotProductPairs(archsimd.BroadcastInt32x8(-1375866960).AsInt16x16()).Add(bz4).ShiftAllRight(15)
-	by3 := bp56.DotProductPairs(archsimd.BroadcastInt32x8(273788413).AsInt16x16()).Add(bz3).ShiftAllRight(15)
+	br3 := aw3.ConcatPermute128Scalars(1, 0, aw3)
+	br2 := aw2.ConcatPermute128Scalars(1, 0, aw2)
+	bS0, bD0 := aw0.Add(br3), aw0.Sub(br3) // [s07|s34], [d07|-d34]
+	bS1, bD1 := aw1.Add(br2), aw1.Sub(br2) // [s16|s25], [d16|-d25]
+	bq0 := bS0.ConcatPermute128Scalars(1, 0, bS0)
+	bq1 := bS1.ConcatPermute128Scalars(1, 0, bS1)
+	bs0, bs3 := bS0.Add(bq0), bS0.Sub(bq0) // the low lanes matter
+	bs1, bs2 := bS1.Add(bq1), bS1.Sub(bq1)
+	bp01 := bs0.InterleaveLoGrouped(bs1).ConcatPermute128Scalars(0, 2, bs0.InterleaveHiGrouped(bs1))
+	by0 := bp01.DotProductPairs(archsimd.BroadcastInt32x8(65537).AsInt16x16()).Add(btwo).ShiftAllRight(2)
+	by4 := bp01.DotProductPairs(archsimd.BroadcastInt32x8(-65535).AsInt16x16()).Add(btwo).ShiftAllRight(2)
+	bp23 := bs2.InterleaveLoGrouped(bs3).ConcatPermute128Scalars(0, 2, bs2.InterleaveHiGrouped(bs3))
+	by2 := bp23.DotProductPairs(archsimd.BroadcastInt32x8(701436241).AsInt16x16()).Add(brnd).ShiftAllRight(15)
+	by6 := bp23.DotProductPairs(archsimd.BroadcastInt32x8(290575920).AsInt16x16()).Add(brnd).ShiftAllRight(15)
+	bE0 := bD0.ConcatPermute128Scalars(1, 0, bD0) // [-d34|d07]
+	bzz := pairs(bD1.Sub(bE0), ord, il)           // d16+d34, -(d25+d07)
+	bz3 := bzz.DotProductPairs(archsimd.BroadcastInt32x8(-631249188).AsInt16x16()).Add(brnd)
+	bz4 := bzz.DotProductPairs(archsimd.BroadcastInt32x8(-421845599).AsInt16x16()).Add(brnd)
+	bp47 := pairs(bE0, ord, il)
+	bp56 := pairs(bD1.ConcatPermute128Scalars(1, 0, bD1), ord, il)
+	by7 := bp47.DotProductPairs(archsimd.BroadcastInt32x8(-483192001).AsInt16x16()).Add(bz3).ShiftAllRight(15)
+	by1 := bp47.DotProductPairs(archsimd.BroadcastInt32x8(322837709).AsInt16x16()).Add(bz4).ShiftAllRight(15)
+	by5 := bp56.DotProductPairs(archsimd.BroadcastInt32x8(-1375924144).AsInt16x16()).Add(bz4).ShiftAllRight(15)
+	by3 := bp56.DotProductPairs(archsimd.BroadcastInt32x8(273764867).AsInt16x16()).Add(bz3).ShiftAllRight(15)
+	bA := by0.SaturateToInt16ConcatGrouped(by1)
+	bB := by2.SaturateToInt16ConcatGrouped(by3)
+	bC := by4.SaturateToInt16ConcatGrouped(by5)
+	bD := by6.SaturateToInt16ConcatGrouped(by7)
 
-	quant8(out, q, 0, by0)
-	quant8(out, q, 8, narrow32(by1))
-	quant8(out, q, 16, narrow32(by2))
-	quant8(out, q, 24, narrow32(by3))
-	quant8(out, q, 32, by4)
-	quant8(out, q, 40, narrow32(by5))
-	quant8(out, q, 48, narrow32(by6))
-	quant8(out, q, 56, narrow32(by7))
+	quant16(out, q, 0, bA, ord)
+	quant16(out, q, 16, bB, ord)
+	quant16(out, q, 32, bC, ord)
+	quant16(out, q, 48, bD, ord)
 	archsimd.ClearAVXUpperBits()
 }
 
-func load8(p unsafe.Pointer, off int, bias archsimd.Int16x8) archsimd.Int16x8 {
+// load2 reads two rows of samples as [a.lo b.lo | a.hi b.hi], the layout the
+// transpose expects.
+func load2(p unsafe.Pointer, off, stride int, bias archsimd.Int16x16, ord archsimd.Uint32x8) archsimd.Int16x16 {
 	var v archsimd.Uint64x2
-	v = v.SetElem(0, *(*uint64)(unsafe.Add(p, off)))
-	return v.AsUint8x16().ExtendLo8ToUint16().AsInt16x8().Sub(bias)
+	v = v.SetElem(0, *(*uint64)(unsafe.Add(p, off))).SetElem(1, *(*uint64)(unsafe.Add(p, off+stride)))
+	return v.AsUint8x16().ExtendToUint16().AsInt16x16().Sub(bias).AsUint32x8().Permute(ord).AsInt16x16()
 }
 
-// halves returns [a.lo b.lo | a.hi b.hi].
-func halves(a, b archsimd.Int16x8) archsimd.Int16x16 {
-	var v archsimd.Int64x4
-	x, y := a.AsInt64x2(), b.AsInt64x2()
-	return v.SetLo(x.InterleaveLo(y)).SetHi(x.InterleaveHi(y)).AsInt16x16()
-}
-
-func widen(a archsimd.Int16x8) archsimd.Int32x8 { return a.ExtendToInt32() }
-
-func narrow32(a archsimd.Int32x8) archsimd.Int16x8 {
-	return a.GetLo().SaturateToInt16Concat(a.GetHi())
-}
-
-func quant8(out *[64]int16, q *quantizer, i int, v archsimd.Int16x8) {
-	o := (*[8]int16)(out[i:])
-	corr := archsimd.LoadUint16x8Array((*[8]uint16)(q.corr[i:]))
-	recip := archsimd.LoadUint16x8Array((*[8]uint16)(q.recip[i:]))
-	scale := archsimd.LoadUint16x8Array((*[8]uint16)(q.scale[i:]))
-	a := v.Abs().AsUint16x8().Add(corr).MulHigh(recip).MulHigh(scale).AsInt16x8()
-	a.MulSign(v).StoreArray(o)
+func quant16(out *[64]int16, q *quantizer, i int, v archsimd.Int16x16, ord archsimd.Uint32x8) {
+	v = v.AsUint32x8().Permute(ord).AsInt16x16()
+	corr := archsimd.LoadUint16x16Array((*[16]uint16)(q.corr[i:]))
+	recip := archsimd.LoadUint16x16Array((*[16]uint16)(q.recip[i:]))
+	scale := archsimd.LoadUint16x16Array((*[16]uint16)(q.scale[i:]))
+	a := v.Abs().AsUint16x16().Add(corr).MulHigh(recip).MulHigh(scale).AsInt16x16()
+	a.MulSign(v).StoreArray((*[16]int16)(out[i:]))
 }
 
 // nonzero returns a mask of the nonzero coefficients.
@@ -288,11 +276,10 @@ func saturate8(a, b archsimd.Int16x16) archsimd.Int8x32 {
 	// [a.lo b.lo | a.hi b.hi] in bytes, then reorder the quadwords.
 	v := a.Or(b.ShiftAllLeft(8)).AsInt8x32().AsUint8x32()
 	sh := archsimd.LoadInt8x32Array(&unweave)
-	return v.PermuteOrZeroGrouped(sh).AsUint32x8().Permute(archsimd.LoadUint32x8Array(&quadOrder)).AsInt8x32()
+	return v.PermuteOrZeroGrouped(sh).AsUint32x8().Permute(archsimd.LoadUint32x8Array(&swapMiddle)).AsInt8x32()
 }
 
 var unweave = [32]int8{0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15, 0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15}
-var quadOrder = [8]uint32{0, 1, 4, 5, 2, 3, 6, 7}
 
 var (
 	pickRG = [32]int8{0, -1, 1, -1, 4, -1, 5, -1, 8, -1, 9, -1, 12, -1, 13, -1, 0, -1, 1, -1, 4, -1, 5, -1, 8, -1, 9, -1, 12, -1, 13, -1}

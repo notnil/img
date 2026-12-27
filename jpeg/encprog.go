@@ -2,6 +2,8 @@ package jpeg
 
 import (
 	"math/bits"
+	"slices"
+	"sync"
 
 	"github.com/notnil/img/internal/par"
 )
@@ -53,6 +55,14 @@ type progCoder struct {
 	corr   []uint8 // correction bits owed after the pending EOB run
 	hist   histogram
 }
+
+type progState struct {
+	pc    [2]progCoder
+	order []uint8
+	bits  []byte
+}
+
+var progPool = sync.Pool{New: func() any { return new(progState) }}
 
 const rawOnly = 1 << 31
 
@@ -115,11 +125,16 @@ func (e *encoder) progScan(coefs [][64]int16, s progPass) []byte {
 		return t.out
 	}
 
-	var pc [2]progCoder // chroma DC has its own table
+	ps := progPool.Get().(*progState)
+	defer progPool.Put(ps)
+	pc := &ps.pc // chroma DC has its own table
+	for t := range pc {
+		pc[t] = progCoder{syms: pc[t].syms[:0], raw: pc[t].raw[:0], corr: pc[t].corr[:0]}
+	}
 	var order []uint8
 	if s.comp < 0 {
 		var pred [3]int32
-		order = make([]uint8, 0, len(coefs))
+		order = slices.Grow(ps.order[:0], len(coefs))
 		for i := range coefs {
 			k := i % e.blocks
 			c, t := 0, 0
@@ -155,6 +170,9 @@ func (e *encoder) progScan(coefs [][64]int16, s progPass) []byte {
 		p.flushEOB()
 	}
 
+	if order != nil {
+		ps.order = order
+	}
 	var codes [2]codeTable
 	id := byte(0)
 	if s.comp >= 0 {
@@ -180,7 +198,7 @@ func (e *encoder) progScan(coefs [][64]int16, s progPass) []byte {
 	} else {
 		header(byte(s.comp+1), id&15)
 	}
-	var w bitWriter
+	w := bitWriter{b: ps.bits[:0]}
 	put := func(p *progCoder, i int, c *codeTable) {
 		x := p.syms[i]
 		n := uint(x >> 24 & 31)
@@ -208,7 +226,8 @@ func (e *encoder) progScan(coefs [][64]int16, s progPass) []byte {
 		}
 	}
 	w.finish()
-	t := stuffer{out: out}
+	ps.bits = w.b
+	t := stuffer{out: slices.Grow(out, len(w.b)+len(w.b)/64+64)}
 	t.add(w.b, w.bits)
 	t.flush()
 	return t.out

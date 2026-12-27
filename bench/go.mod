@@ -5,7 +5,10 @@ go 1.27.5
 require (
 	github.com/gen2brain/jpegn v0.7.2
 	github.com/notnil/img v0.0.0
+	github.com/sergeymakinen/go-bmp v1.0.0
 	github.com/woozymasta/png v1.3.0
+	github.com/xfmoulet/qoi v0.2.0
+	golang.org/x/image v0.49.0
 )
 
 require github.com/klauspost/compress v1.20.5 // indirect

@@ -63,6 +63,13 @@ func (d *decoder) scan(b, data []byte) (int, error) {
 			return 0, FormatError("bad Huffman table selector")
 		}
 		sc.dc, sc.ac = d.huff[0][td], d.huff[1][ta]
+		// Motion JPEG frames rely on the standard's example tables.
+		if sc.dc == nil && td < 2 {
+			sc.dc = defaultTables()[2*td]
+		}
+		if sc.ac == nil && ta < 2 {
+			sc.ac = defaultTables()[2*ta+1]
+		}
 		s.comps = append(s.comps, sc)
 	}
 	if d.nComp > 1 && hv > 10 {
@@ -134,6 +141,14 @@ func (d *decoder) scan(b, data []byte) (int, error) {
 	defer cleanBufs.Put(buf)
 	return used, d.seqScan(s, segs)
 }
+
+var defaultTables = sync.OnceValue(func() (t [4]*huffTable) {
+	for i := range t {
+		t[i] = new(huffTable)
+		t[i].init(&stdHuff[i].counts, stdHuff[i].symbols)
+	}
+	return
+})
 
 // extent returns the size in blocks of a non-interleaved scan.
 func (s *scanInfo) extent(d *decoder) (w, h int) {

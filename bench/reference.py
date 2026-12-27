@@ -4,6 +4,7 @@ with Pillow, imagecodecs and pillow-heif.
 
     reference.py encode SRC_DIR OUT_DIR [format ...]   make the files decoders are timed on
     reference.py decode FORMAT < file > png            decode with a C library
+    reference.py batch FORMAT OUT_DIR < file-list      decode many files
 """
 import io
 import os
@@ -79,6 +80,22 @@ def main():
     if sys.argv[1] == "decode":
         im = decode(sys.argv[2], sys.stdin.buffer.read())
         im.save(sys.stdout.buffer, "PNG", compress_level=1)
+        return
+    if sys.argv[1] == "batch":
+        # Read file names from stdin and write a PNG, or an .err file, for each.
+        fmt, out = sys.argv[2], sys.argv[3]
+        os.makedirs(out, exist_ok=True)
+        for i, f in enumerate(sys.stdin.read().split("\n")):
+            if not f:
+                continue
+            path = os.path.join(out, "%05d" % i)
+            try:
+                with open(f, "rb") as h:
+                    im = decode(fmt, h.read())
+                im.save(path + ".png", "PNG", compress_level=1)
+            except Exception as e:
+                with open(path + ".err", "w") as h:
+                    h.write(str(e))
         return
     src, out, only = sys.argv[2], sys.argv[3], sys.argv[4:]
     for f in sorted(os.listdir(src)):

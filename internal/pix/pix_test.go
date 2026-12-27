@@ -1,0 +1,36 @@
+package pix
+
+import (
+	"bytes"
+	"math/rand"
+	"testing"
+)
+
+func TestKernels(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for n := range 100 {
+		s3, s4 := make([]byte, 3*n), make([]byte, 4*n)
+		r.Read(s3)
+		r.Read(s4)
+		for _, swap := range []bool{false, true} {
+			a, b := make([]byte, 4*n), make([]byte, 4*n)
+			Expand(a, s3, swap)
+			expandScalar(b, s3, swap)
+			if !bytes.Equal(a, b) {
+				t.Fatal("expand", n)
+			}
+			a, b = make([]byte, 3*n), make([]byte, 3*n)
+			Squeeze(a, s4, swap)
+			squeezeScalar(b, s4, swap)
+			if !bytes.Equal(a, b) {
+				t.Fatal("squeeze", n)
+			}
+		}
+		a, b := make([]byte, 4*n), make([]byte, 4*n)
+		SwapRB(a, s4)
+		swapScalar(b, s4)
+		if !bytes.Equal(a, b) {
+			t.Fatal("swap", n)
+		}
+	}
+}

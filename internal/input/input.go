@@ -10,14 +10,21 @@ import (
 var pool = sync.Pool{New: func() any { return new([]byte) }}
 
 // maxPooled bounds the buffers kept for reuse.
-const maxPooled = 16 << 20
+const maxPooled = 64 << 20
 
 // ReadAll reads r to the end. The returned slice is only valid until release
 // is called. Readers over memory are not copied when their type exposes the
 // remaining bytes.
 func ReadAll(r io.Reader) (data []byte, release func(), err error) {
-	if b, ok := r.(*bytes.Buffer); ok {
+	switch b := r.(type) {
+	case *bytes.Buffer:
 		return b.Next(b.Len()), func() {}, nil
+	case *bytes.Reader:
+		// WriteTo passes the remaining bytes in a single call. They belong
+		// to the caller, who must not change them while decoding.
+		var c capture
+		b.WriteTo(&c)
+		return c.p, func() {}, nil
 	}
 	p := pool.Get().(*[]byte)
 	buf := (*p)[:0]
@@ -47,4 +54,11 @@ func ReadAll(r io.Reader) (data []byte, release func(), err error) {
 			pool.Put(p)
 		}
 	}, nil
+}
+
+type capture struct{ p []byte }
+
+func (c *capture) Write(p []byte) (int, error) {
+	c.p = p
+	return len(p), nil
 }

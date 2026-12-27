@@ -1,0 +1,12 @@
+module github.com/notnil/img/bench
+
+go 1.27.5
+
+require (
+	github.com/notnil/img v0.0.0
+	github.com/woozymasta/png v1.3.0
+)
+
+require github.com/klauspost/compress v1.20.5 // indirect
+
+replace github.com/notnil/img => ../

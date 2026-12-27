@@ -1,0 +1,4 @@
+github.com/klauspost/compress v1.20.5 h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=
+github.com/klauspost/compress v1.20.5/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
+github.com/woozymasta/png v1.3.0 h1:GsPaHXtm9q7JWMoeafxR1eKQoMI1AfMxUI2K4x/xTtE=
+github.com/woozymasta/png v1.3.0/go.mod h1:fwdJ54g6qe3HBP+6vs0i+0f/9FzvcO09UbGDqo9qiys=

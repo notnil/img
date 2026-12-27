@@ -18,13 +18,15 @@ import (
 	"strings"
 
 	"github.com/notnil/img/bmp"
+	"github.com/notnil/img/gif"
 	"github.com/notnil/img/jpeg"
 	"github.com/notnil/img/png"
 	"github.com/notnil/img/qoi"
+	"github.com/notnil/img/tiff"
 )
 
 var decoders = map[string]func([]byte) (image.Image, error){
-	"png": png.DecodeBytes, "jpeg": jpeg.DecodeBytes, "qoi": qoi.DecodeBytes, "bmp": bmp.DecodeBytes,
+	"png": png.DecodeBytes, "jpeg": jpeg.DecodeBytes, "qoi": qoi.DecodeBytes, "bmp": bmp.DecodeBytes, "gif": gif.DecodeBytes, "tiff": tiff.DecodeBytes,
 }
 
 func main() {

@@ -67,7 +67,7 @@ def decode(fmt, data):
     if fmt == "heic":
         import pillow_heif
         pillow_heif.register_heif_opener()
-    if fmt in ("jpeg", "bmp", "gif", "tiff", "heic"):
+    if fmt in ("png", "jpeg", "bmp", "gif", "tiff", "heic"):
         im = Image.open(io.BytesIO(data))
         return im if im.mode in ("RGBA", "L", "I;16") else im.convert("RGBA" if "transparency" in im.info else "RGB")
     a = {"qoi": ic.qoi_decode, "webp": ic.webp_decode, "avif": ic.avif_decode, "jxl": ic.jpegxl_decode}[fmt](data)

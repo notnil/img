@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"sync"
+
+	"github.com/notnil/img/internal/bitio"
 )
 
 var (
@@ -277,42 +279,10 @@ func EncodeTIFF(dst, src []byte) []byte {
 	return dst
 }
 
-// Append joins c to b.
-func (b *Bits) Append(c Bits) {
-	shift := uint(b.N & 7)
-	if shift == 0 {
-		b.B = append(b.B[:b.N>>3], c.B...)
-	} else {
-		carry := uint64(b.B[b.N>>3])
-		b.B = b.B[:b.N>>3]
-		p := c.B
-		for len(p) >= 4 {
-			carry |= uint64(binary.LittleEndian.Uint32(p)) << shift
-			b.B = binary.LittleEndian.AppendUint32(b.B, uint32(carry))
-			carry >>= 32
-			p = p[4:]
-		}
-		for _, v := range p {
-			carry |= uint64(v) << shift
-			b.B = append(b.B, byte(carry))
-			carry >>= 8
-		}
-		b.B = append(b.B, byte(carry))
-	}
-	b.N += c.N
-	b.B = b.B[:(b.N+7)>>3]
-}
-
-// Bits is a string of bits, least significant first.
-type Bits struct {
-	B []byte
-	N int
-}
-
 // EncodeGIF appends codes for src to b. The string starts with a clear code
 // and, if last is set, ends with the end code, so that strings produced for
 // consecutive pieces of an image can be joined.
-func EncodeGIF(b []byte, src []byte, litWidth int, last bool) Bits {
+func EncodeGIF(b []byte, src []byte, litWidth int, last bool) bitio.Bits {
 	e := encoders.Get().(*encoder)
 	defer encoders.Put(e)
 	e.reset()
@@ -389,5 +359,5 @@ func EncodeGIF(b []byte, src []byte, litWidth int, last bool) Bits {
 	if bn > 0 {
 		b = append(b, byte(bb))
 	}
-	return Bits{b, total}
+	return bitio.Bits{B: b, N: total}
 }

@@ -1,6 +1,10 @@
 package webp
 
 import (
+	"bytes"
+	"github.com/notnil/img/internal/pix"
+	"github.com/notnil/img/internal/testimg"
+	"image"
 	"math/rand"
 	"testing"
 )
@@ -96,6 +100,36 @@ func TestSIMDLossy(t *testing.T) {
 		}
 		if a != b {
 			t.Fatalf("round %d differs", i)
+		}
+	}
+}
+
+func TestLosslessRoundTrip(t *testing.T) {
+	for _, s := range [][2]int{{1, 1}, {3, 2}, {17, 40}, {97, 60}, {640, 480}} {
+		imgs := testimg.All(s[0], s[1])
+		imgs["photo"] = testimg.Photo(s[0], s[1], 1)
+		for name, m := range imgs {
+			for effort := 1; effort <= 3; effort++ {
+				var b, one bytes.Buffer
+				if err := Encode(&b, m, &Options{Lossless: true, Effort: effort}); err != nil {
+					t.Fatal(err)
+				}
+				Encode(&one, m, &Options{Lossless: true, Effort: effort, Workers: 1})
+				if !bytes.Equal(b.Bytes(), one.Bytes()) {
+					t.Errorf("%s %v: output depends on the number of workers", name, s)
+				}
+				got, err := DecodeBytes(b.Bytes())
+				if err != nil {
+					t.Fatalf("%s %v effort %d: %v", name, s, effort, err)
+				}
+				want, stride, _ := pix.NRGBA(m)
+				g := got.(*image.NRGBA)
+				for y := range s[1] {
+					if !bytes.Equal(g.Pix[y*g.Stride:][:4*s[0]], want[y*stride:][:4*s[0]]) {
+						t.Fatalf("%s %v effort %d: row %d differs", name, s, effort, y)
+					}
+				}
+			}
 		}
 	}
 }

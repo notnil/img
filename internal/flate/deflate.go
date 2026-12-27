@@ -6,6 +6,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/notnil/img/internal/huff"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -548,8 +549,8 @@ func (c *compressor) flush(raw []byte, final bool) {
 	c.cost.update(&c.litFreq, &c.offFreq)
 	var ll [288]uint8
 	var ol [32]uint8
-	codeLengths(c.litFreq[:286], ll[:286], 15)
-	codeLengths(c.offFreq[:30], ol[:30], 15)
+	huff.Lengths(c.litFreq[:286], ll[:286], 15)
+	huff.Lengths(c.offFreq[:30], ol[:30], 15)
 	// Decoders in the wild want two codes in each alphabet.
 	padLengths(ll[:])
 	padLengths(ol[:])
@@ -607,9 +608,9 @@ func (c *compressor) flush(raw []byte, final bool) {
 	}
 	var cl [19]uint8
 	var cc [19]uint32
-	codeLengths(clFreq[:], cl[:], 7)
+	huff.Lengths(clFreq[:], cl[:], 7)
 	padLengths(cl[:])
-	codeWords(cl[:], cc[:])
+	huff.Codes(cl[:], cc[:])
 	nc := 19
 	for nc > 4 && cl[codeOrder[nc-1]] == 0 {
 		nc--
@@ -666,8 +667,8 @@ func (c *compressor) flush(raw []byte, final bool) {
 					c.put(uint32(r>>8), 7)
 				}
 			}
-			codeWords(ll[:], lc[:])
-			codeWords(ol[:], oc[:])
+			huff.Codes(ll[:], lc[:])
+			huff.Codes(ol[:], oc[:])
 		}
 		c.writeTokens(&lc, &oc)
 	}
@@ -720,8 +721,8 @@ func init() {
 	for i := range o {
 		o[i] = 5
 	}
-	codeWords(fixedLens[:], fixedCodes[:])
-	codeWords(o[:], fixedOffCodes[:])
+	huff.Codes(fixedLens[:], fixedCodes[:])
+	huff.Codes(o[:], fixedOffCodes[:])
 }
 
 func (c *compressor) store(raw []byte, final bool) {

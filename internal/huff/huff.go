@@ -1,13 +1,18 @@
-package flate
+// Package huff builds length-limited Huffman codes.
+package huff
 
 import (
 	"math/bits"
 	"slices"
 )
 
-// codeLengths computes length-limited Huffman code lengths for freq into lens.
-func codeLengths(freq []uint32, lens []uint8, limit int) {
-	var buf [288]uint64
+// Lengths computes length-limited Huffman code lengths for freq into lens.
+func Lengths(freq []uint32, lens []uint8, limit int) {
+	var small [288]uint64
+	buf := small[:]
+	if len(freq) > len(buf) {
+		buf = make([]uint64, len(freq))
+	}
 	n := 0
 	for s, f := range freq {
 		lens[s] = 0
@@ -27,7 +32,11 @@ func codeLengths(freq []uint32, lens []uint8, limit int) {
 	slices.Sort(a)
 
 	// Moffat and Katajainen's in-place minimum redundancy construction.
-	var w [288]uint32
+	var smallW [288]uint32
+	w := smallW[:]
+	if n > len(w) {
+		w = make([]uint32, n)
+	}
 	for i, v := range a {
 		w[i] = uint32(v >> 16)
 	}
@@ -99,8 +108,8 @@ func codeLengths(freq []uint32, lens []uint8, limit int) {
 	}
 }
 
-// codeWords assigns canonical, bit reversed codes. Each entry is code<<8|len.
-func codeWords(lens []uint8, codes []uint32) {
+// Codes assigns canonical, bit reversed codes. Each entry is code<<8|len.
+func Codes(lens []uint8, codes []uint32) {
 	var count, next [17]uint32
 	for _, l := range lens {
 		count[l]++

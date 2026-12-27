@@ -12,6 +12,7 @@ import (
 	"io"
 	"sync/atomic"
 
+	"github.com/notnil/img/internal/bitio"
 	"github.com/notnil/img/internal/input"
 	"github.com/notnil/img/internal/lzw"
 	"github.com/notnil/img/internal/par"
@@ -452,7 +453,7 @@ func encodeAll(w io.Writer, g *GIF, workers int) error {
 	if total < 1<<16 {
 		workers = 1
 	}
-	out := make([]lzw.Bits, len(pieces))
+	out := make([]bitio.Bits, len(pieces))
 	var bad atomic.Bool
 	par.Each(len(pieces), workers, func(i int) {
 		c := pieces[i]

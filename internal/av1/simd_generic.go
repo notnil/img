@@ -29,7 +29,9 @@ func addResidue(dst []uint16, st, w, h int, c *[8]lanes, maxv int32) {
 
 func addFlat(dst []uint16, st, w, h int, v, maxv int32) { addFlatScalar(dst, st, w, h, v, maxv) }
 
-func filterCols(pix []uint16, o, st, taps int, l *limits) { filterColsScalar(pix, o, st, taps, l) }
+func filterCols(pix []uint16, o, st, n, taps int, l *limits) {
+	filterColsScalar(pix, o, st, n, taps, l)
+}
 
 func filterRows(pix []uint16, o, st, n, taps int, l *limits) {
 	filterRowsScalar(pix, o, st, n, taps, l)

@@ -272,9 +272,9 @@ type converter struct {
 }
 
 func (f *Frame) converter(wide bool) *converter {
-	c := &converter{kind: -1, wide: wide, depth: f.BitDepth, shift: 16, max: 255}
+	c := &converter{kind: -1, wide: wide, depth: f.BitDepth, shift: 13, max: 255}
 	if wide {
-		c.shift, c.max = 13, 65535
+		c.max = 65535
 	}
 	c.rnd = 1 << (c.shift - 1)
 	c.lv = f.levels()

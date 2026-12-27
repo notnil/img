@@ -322,7 +322,7 @@ func decodeFrame(s *seqHeader, h *frameHeader, tiles [][]byte, o Options) (*Fram
 		t.setLevels()
 		d.flatLvl = t.lvl[0]
 		for i := range d.lim {
-			d.lim[i] = d.limitsOf(i)
+			d.lim[i] = limitsOf(i, d.h.sharpness, d.s.bitDepth)
 		}
 	}
 

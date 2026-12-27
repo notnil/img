@@ -3,17 +3,16 @@ package av1
 // limits holds the thresholds of a filter level, scaled to the bit depth.
 type limits struct{ e, i, h, flat, maxv int32 }
 
-func (d *decoder) limitsOf(level int) limits {
-	s := d.h.sharpness
+func limitsOf(level, s, depth int) limits {
 	i := level
 	if s > 0 {
 		i = min(i>>((s+3)>>2), 9-s)
 	}
 	i = max(i, 1)
-	sh := d.s.bitDepth - 8
+	sh := depth - 8
 	return limits{
 		e: int32(2*(level+2)+i) << sh, i: int32(i) << sh, h: int32(level>>4) << sh,
-		flat: 1 << sh, maxv: int32(d.maxv),
+		flat: 1 << sh, maxv: 1<<depth - 1,
 	}
 }
 
@@ -26,8 +25,8 @@ func (d *decoder) levelAt(kind, x, y int) uint8 {
 	return d.lvl[y*d.bw+x][kind]
 }
 
-// deblockCols filters the vertical edges of lines y0 to y1 of a plane, in
-// units of four samples of that plane.
+// deblock filters the vertical or horizontal edges of lines y0 to y1 of a
+// plane, in units of four samples of that plane.
 func (d *decoder) deblock(p, y0, y1 int, vertical bool) {
 	kind, sx, sy := p+1, d.sx, d.sy
 	m := d.lf[1]
@@ -43,64 +42,77 @@ func (d *decoder) deblock(p, y0, y1 int, vertical bool) {
 	right := (d.h.w + 4<<sx - 1) / (4 << sx)
 	y1 = min(y1, (d.h.h+4<<sy-1)/(4<<sy))
 	pl := &d.pl[p]
-	back, bit, sizeShift, minPos := 1, uint8(0x40), 0, 0
+	back, bit, sizeShift := 1, uint8(0x40), 0
 	if !vertical {
-		back, bit, sizeShift, minPos = w, 0x80, 3, 1
+		back, bit, sizeShift = w, 0x80, 3
 	}
 	one := d.lvl == nil
 	if one && d.flatLvl[kind] == 0 {
 		return
 	}
-	for y := max(y0, minPos); y < y1; y++ {
-		row := m[y*w:][:w]
-		for x := b2i(vertical); x < right; {
-			v := row[x]
-			if v&bit == 0 {
+	taps := [8]int{4, 8, 14, 14, 14}
+	if p > 0 {
+		taps = [8]int{4, 6, 6, 6, 6}
+	}
+	sizeAt := func(o int) uint8 { return min(m[o]>>sizeShift&7, m[o-back]>>sizeShift&7) }
+	levelOf := func(x, y int) uint8 {
+		lv := d.levelAt(kind, x<<sx|sx, y<<sy|sy)
+		if lv == 0 {
+			if vertical {
+				lv = d.levelAt(kind, (x-1)<<sx|sx, y<<sy|sy)
+			} else {
+				lv = d.levelAt(kind, x<<sx|sx, (y-1)<<sy|sy)
+			}
+		}
+		return lv
+	}
+	if vertical {
+		// Four rows at a time, joining equal edges above each other.
+		for ; y0 < y1; y0 += 4 {
+			ye := min(y0+4, y1)
+			for x := 1; x < right; x++ {
+				for y := y0; y < ye; {
+					o := y*w + x
+					if m[o]&bit == 0 {
+						y++
+						continue
+					}
+					size, lv := sizeAt(o), levelOf(x, y)
+					n := 1
+					for y+n < ye && m[o+n*w]&bit != 0 && sizeAt(o+n*w) == size && (one || levelOf(x, y+n) == lv) {
+						n++
+					}
+					if lv != 0 {
+						filterCols(pl.Pix, y*4*pl.Stride+x*4, pl.Stride, n*4, taps[size], &d.lim[lv])
+					}
+					y += n
+				}
+			}
+		}
+		return
+	}
+	for y := max(y0, 1); y < y1; y++ {
+		for x := 0; x < right; {
+			o := y*w + x
+			if m[o]&bit == 0 {
 				x++
 				continue
 			}
-			size := min(v>>sizeShift&7, m[y*w+x-back]>>sizeShift&7)
-			lv := d.levelAt(kind, x<<sx|sx, y<<sy|sy)
-			if lv == 0 {
-				if vertical {
-					lv = d.levelAt(kind, (x-1)<<sx|sx, y<<sy|sy)
-				} else {
-					lv = d.levelAt(kind, x<<sx|sx, (y-1)<<sy|sy)
-				}
-			}
+			size, lv := sizeAt(o), levelOf(x, y)
 			n := 1
-			if !vertical && one {
-				// Join equal neighbours into one longer edge.
-				for x+n < right && row[x+n]&bit != 0 &&
-					min(row[x+n]>>3&7, m[(y-1)*w+x+n]>>3&7) == size {
-					n++
-				}
+			for x+n < right && m[o+n]&bit != 0 && sizeAt(o+n) == size && (one || levelOf(x+n, y) == lv) {
+				n++
 			}
 			if lv != 0 {
-				taps := 4
-				switch {
-				case size == 0:
-				case p > 0:
-					taps = 6
-				case size == 1:
-					taps = 8
-				default:
-					taps = 14
-				}
-				o := y*4*pl.Stride + x*4
-				if vertical {
-					filterCols(pl.Pix, o, pl.Stride, taps, &d.lim[lv])
-				} else {
-					filterRows(pl.Pix, o, pl.Stride, n*4, taps, &d.lim[lv])
-				}
+				filterRows(pl.Pix, y*4*pl.Stride+x*4, pl.Stride, n*4, taps[size], &d.lim[lv])
 			}
 			x += n
 		}
 	}
 }
 
-func filterColsScalar(pix []uint16, o, st, taps int, l *limits) {
-	for i := range 4 {
+func filterColsScalar(pix []uint16, o, st, n, taps int, l *limits) {
+	for i := range n {
 		filterSample(pix, o+i*st, 1, taps, l)
 	}
 }

@@ -1,5 +1,7 @@
 package av1
 
+import "math/bits"
+
 // Coefficients travel from the parser to reconstruction as one word each: the
 // position in the transform (column by column) above the dequantized value.
 func packCoef(pos int, v int32) uint64 { return uint64(pos)<<32 | uint64(uint32(v)) }
@@ -248,30 +250,63 @@ func (t *tile) coefs2D(tx, eob, tok, shift int, lo *[41][4]uint16, hi *[21][4]ui
 	}
 	w.pos[0], w.tok[0] = uint16(rc), uint8(tok)
 	n = 1
+	// The decoder state lives in registers for the length of this loop, which
+	// is most of the work in a picture.
+	dif, rng, cnt := s.dif, s.rng, s.cnt
+	keep := s.keep
 	for i := eob - 1; i > 0; i-- {
 		rc := int(scan[i])
 		p := lv[rc : rc+2*stride+1]
 		mag := uint(p[1]) + uint(p[stride]) + uint(p[stride+1])
 		c := uint(off[i]) + min((mag+uint(p[2])+uint(p[2*stride])+64)>>7, 4)
-		tok := s.symbol4(&lo[c])
-		if tok == 3 {
-			mag = min((mag&63+1)>>1, 6)
-			if rc>>shift|rc&mask > 1 {
-				mag += 14
-			} else {
-				mag += 7
+		cdf := &lo[c]
+		tok := 0
+		for {
+			x := uint32(dif >> 48)
+			r := rng >> 8
+			q := uint64(cdf[0]) | uint64(cdf[1])<<16 | uint64(cdf[2])<<32 | uint64(cdf[3])<<48
+			v0 := r*(uint32(q)>>6&0x3ff)>>1 + 12
+			v1 := r*(uint32(q>>22)&0x3ff)>>1 + 8
+			v2 := r*(uint32(q>>38)&0x3ff)>>1 + 4
+			// Without branches, as they would be hard to predict.
+			val := int((x-v0)>>31 + (x-v1)>>31 + (x-v2)>>31)
+			at := 16 * uint(val) & 63
+			v := uint32((uint64(v0) | uint64(v1)<<16 | uint64(v2)<<32) >> at & 0xffff)
+			u := uint32((uint64(rng) | uint64(v0)<<16 | uint64(v1)<<32 | uint64(v2)<<48) >> at & 0xffff)
+			if !keep {
+				q = adapt4(q, val)
+				cdf[0], cdf[1], cdf[2], cdf[3] = uint16(q), uint16(q>>16), uint16(q>>32), uint16(q>>48)
 			}
-			tok = s.high(&hi[mag])
-			lv[rc] = uint8(tok) + 3<<6
-		} else {
-			lv[rc] = uint8(tok * 0x41)
-			if tok == 0 {
-				continue
+			dif -= uint64(v) << 48
+			rng = u - v
+			d := bits.LeadingZeros16(uint16(rng))
+			dif <<= d & 63
+			rng <<= d & 31
+			cnt -= int32(d)
+			if cnt < 0 {
+				s.dif, s.cnt = dif, cnt
+				s.refill()
+				dif, cnt = s.dif, s.cnt
+			}
+			tok += val
+			if val < 3 || tok == 15 {
+				break
+			}
+			if tok == 3 {
+				mag = min((mag&63+1)>>1, 6)
+				if rc>>shift|rc&mask > 1 {
+					mag += 14
+				} else {
+					mag += 7
+				}
+				cdf = &hi[mag]
 			}
 		}
+		lv[rc] = uint8(tok + min(tok, 3)<<6)
 		w.pos[n&1023], w.tok[n&1023] = uint16(rc), uint8(tok)
-		n++
+		n += int(uint(-tok) >> 63)
 	}
+	s.dif, s.rng, s.cnt = dif, rng, cnt
 	dc := s.symbol4(&lo[0])
 	if dc == 3 {
 		mag := uint(lv[1]) + uint(lv[stride]) + uint(lv[stride+1])
@@ -327,4 +362,17 @@ func (t *tile) coefs1D(vert bool, eob, tok, lw, lh int, lo *[41][4]uint16, hi *[
 		}
 	}
 	return n, 0
+}
+
+// adapt4 moves a distribution of four symbols towards val. It is held in
+// lanes of 16 bits with the counter on top.
+func adapt4(q uint64, val int) uint64 {
+	const ones = 0x0000_0001_0001_0001
+	n := q >> 48
+	rate := (5 + n>>4) & 7
+	p := q & (1<<48 - 1)
+	up := uint64(1)<<(16*uint(val)&63) - 1 // the lanes that grow
+	dist := (ones<<15&up - p&up) | p&^up
+	d := dist >> rate & (ones * (0xffff >> rate))
+	return q + d&up - d&^up + uint64(n>>5^1)<<48
 }

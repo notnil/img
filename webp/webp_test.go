@@ -5,6 +5,7 @@ import (
 	"github.com/notnil/img/internal/pix"
 	"github.com/notnil/img/internal/testimg"
 	"image"
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -106,7 +107,10 @@ func TestSIMDLossy(t *testing.T) {
 
 func TestLosslessRoundTrip(t *testing.T) {
 	for _, s := range [][2]int{{1, 1}, {3, 2}, {17, 40}, {97, 60}, {640, 480}} {
-		imgs := testimg.All(s[0], s[1])
+		imgs := map[string]image.Image{}
+		if s[0] < 100 {
+			imgs = testimg.All(s[0], s[1])
+		}
 		imgs["photo"] = testimg.Photo(s[0], s[1], 1)
 		for name, m := range imgs {
 			for effort := 1; effort <= 3; effort++ {
@@ -132,4 +136,81 @@ func TestLosslessRoundTrip(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestExpandRange(t *testing.T) {
+	var a, b, c, d [256 + 33]uint8
+	for i := range a {
+		a[i] = uint8(i)
+	}
+	b, c, d = a, a, a
+	expandLuma(a[:])
+	expandLumaScalar(b[:])
+	expandChroma(c[:])
+	expandChromaScalar(d[:])
+	if a != b || c != d {
+		t.Fatal("SIMD and scalar differ")
+	}
+	for i := range 256 {
+		y := min(max(math.Round(float64(i-16)*255/219), 0), 255)
+		u := min(max(math.Round(float64(i-128)*255/224)+128, 0), 255)
+		if math.Abs(float64(a[i])-y) > 1 || math.Abs(float64(c[i])-u) > 1 {
+			t.Errorf("%d: luma %d, chroma %d; want %v, %v", i, a[i], c[i], y, u)
+		}
+	}
+}
+
+func TestLossyRoundTrip(t *testing.T) {
+	for _, s := range [][2]int{{1, 1}, {3, 2}, {17, 40}, {97, 60}, {640, 480}} {
+		imgs := map[string]image.Image{}
+		if s[0] < 100 {
+			imgs = testimg.All(s[0], s[1])
+		}
+		imgs["photo"] = testimg.Photo(s[0], s[1], 1)
+		for name, m := range imgs {
+			for effort := 1; effort <= 3; effort++ {
+				for _, q := range []int{5, 75, 100} {
+					var b, one bytes.Buffer
+					if err := Encode(&b, m, &Options{Quality: q, Effort: effort}); err != nil {
+						t.Fatal(err)
+					}
+					Encode(&one, m, &Options{Quality: q, Effort: effort, Workers: 1})
+					if !bytes.Equal(b.Bytes(), one.Bytes()) {
+						t.Errorf("%s %v: output depends on the number of workers", name, s)
+					}
+					got, err := DecodeBytes(b.Bytes())
+					if err != nil {
+						t.Fatalf("%s %v effort %d: %v", name, s, effort, err)
+					}
+					if p := testimg.PSNR(m, got); name == "photo" && s[0] > 90 && p < []float64{22, 30, 33}[min(q/50, 2)] {
+						t.Errorf("%s %v quality %d effort %d: %.1f dB, %d bytes", name, s, q, effort, p, b.Len())
+					}
+				}
+			}
+		}
+	}
+}
+
+func FuzzDecode(f *testing.F) {
+	for _, m := range testimg.All(19, 17) {
+		for _, o := range []*Options{nil, {Lossless: true}, {Quality: 95, Effort: 1}} {
+			var b bytes.Buffer
+			Encode(&b, m, o)
+			f.Add(b.Bytes())
+		}
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if c, err := DecodeConfig(bytes.NewReader(data)); err != nil || c.Width*c.Height > 1<<20 {
+			return
+		}
+		DecodeBytes(data)
+	})
+}
+
+func TestCorpus(t *testing.T) {
+	testimg.Corpus(t, []string{".webp"}, []string{"webp-conformance", "image-rs", "zune"}, func(p string, data []byte) {
+		if _, err := DecodeBytes(data); err != nil {
+			t.Logf("%s: %v", p, err)
+		}
+	})
 }

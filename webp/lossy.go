@@ -233,7 +233,32 @@ func decodeLossy(b []byte) (*image.YCbCr, error) {
 	if over {
 		return nil, io.ErrUnexpectedEOF
 	}
+	// WebP stores luma in 16 to 235 and chroma in 16 to 240, but image.YCbCr
+	// uses the full range of a byte.
+	workers := 0
+	if w*h < 1<<17 {
+		workers = 1
+	}
+	par.Rows(d.mbh, 4, workers, func(lo, hi int) {
+		expandLuma(d.img.Y[lo*16*stride : hi*16*stride])
+		expandChroma(d.img.Cb[lo*4*stride : hi*4*stride])
+		expandChroma(d.img.Cr[lo*4*stride : hi*4*stride])
+	})
 	return d.img, nil
+}
+
+func expandLumaScalar(p []uint8) {
+	for i, v := range p {
+		t := uint32(max(v, 16)-16) << 8
+		p[i] = uint8(min((t*38155>>16+64)>>7, 255)) // 255/219
+	}
+}
+
+func expandChromaScalar(p []uint8) {
+	for i, v := range p {
+		t := (int32(v) - 128) << 8
+		p[i] = clip8((t*18651>>16+32)>>6 + 128) // 255/224
+	}
 }
 
 func clampInt(v, lo, hi int) int { return min(max(v, lo), hi) }

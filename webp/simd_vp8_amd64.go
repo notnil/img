@@ -253,3 +253,46 @@ func filterV(a, b []uint8, stride int, f filterParam, strong bool) {
 		binary.LittleEndian.PutUint64(b[(2*i+1)*stride:], rows[4*i+3])
 	}
 }
+
+func expandLuma(p []uint8) {
+	i := 0
+	if hasAVX2 {
+		low := archsimd.BroadcastUint16x16(16)
+		k := archsimd.BroadcastUint16x16(38155)
+		r := archsimd.BroadcastUint16x16(64)
+		f := func(q *[16]uint8) i16 {
+			v := archsimd.LoadUint8x16Array(q).ExtendToUint16().SubSaturated(low)
+			return v.ShiftAllLeft(8).MulHigh(k).Add(r).ShiftAllRight(7).Min(archsimd.BroadcastUint16x16(255)).BitsToInt16()
+		}
+		for ; i+32 <= len(p); i += 32 {
+			a, b := bytesAt(p, i), bytesAt(p, i+16)
+			store2(f(a), f(b), a, b)
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	expandLumaScalar(p[i:])
+}
+
+func expandChroma(p []uint8) {
+	i := 0
+	if hasAVX2 {
+		mid := archsimd.BroadcastInt16x16(128)
+		k := archsimd.BroadcastInt16x16(18651)
+		r := archsimd.BroadcastInt16x16(32)
+		f := func(q *[16]uint8) i16 {
+			return clampU8(widen(q).Sub(mid).ShiftAllLeft(8).MulHigh(k).Add(r).ShiftAllRight(6).Add(mid))
+		}
+		for ; i+32 <= len(p); i += 32 {
+			a, b := bytesAt(p, i), bytesAt(p, i+16)
+			store2(f(a), f(b), a, b)
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	expandChromaScalar(p[i:])
+}
+
+func lumaRow(dst, p []uint8) { lumaRowScalar(dst, p) }
+
+func forwardStrip(src []uint8, b *workspace, o int, out *[stripLen]int16) {
+	forwardStripScalar(src, b, o, out)
+}

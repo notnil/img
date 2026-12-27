@@ -106,5 +106,3 @@ func writeRIFF(w io.Writer, chunks ...chunk) error {
 	}
 	return nil
 }
-
-func encodeLossy(w io.Writer, m image.Image, o *Options) error { return errors.New("todo") }

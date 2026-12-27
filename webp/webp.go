@@ -3,6 +3,8 @@
 // The decoder returns the types used by golang.org/x/image/webp: *image.YCbCr
 // for lossy images, *image.NYCbCrA for lossy images with an alpha channel and
 // *image.NRGBA for lossless ones. For animations it returns the first frame.
+// Unlike that package it scales the limited range luma and chroma of WebP to
+// the full range that image.YCbCr stands for, so colours come out right.
 package webp
 
 import (

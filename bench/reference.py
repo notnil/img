@@ -72,8 +72,11 @@ def decode(fmt, data):
         return im if im.mode in ("RGBA", "L", "I;16") else im.convert("RGBA" if "transparency" in im.info else "RGB")
     a = {"qoi": ic.qoi_decode, "webp": ic.webp_decode, "avif": ic.avif_decode, "jxl": ic.jpegxl_decode}[fmt](data)
     if a.dtype != np.uint8:
-        a = (a >> 8).astype(np.uint8)
-    return Image.fromarray(a.squeeze())
+        top = 65535
+        if fmt == "avif":  # samples keep the depth of the file
+            top = 4095 if data[data.index(b"av1C") + 6] & 0x20 else 1023
+        a = np.rint(a * (255 / top)).astype(np.uint8)
+    return Image.fromarray(a[..., 0] if a.ndim == 3 and a.shape[2] == 1 else a)
 
 
 def main():

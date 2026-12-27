@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/notnil/img/avif"
 	"github.com/notnil/img/bmp"
 	"github.com/notnil/img/gif"
 	"github.com/notnil/img/jpeg"
@@ -28,6 +29,7 @@ import (
 
 var decoders = map[string]func([]byte) (image.Image, error){
 	"png": png.DecodeBytes, "jpeg": jpeg.DecodeBytes, "qoi": qoi.DecodeBytes, "bmp": bmp.DecodeBytes, "webp": webp.DecodeBytes, "gif": gif.DecodeBytes, "tiff": tiff.DecodeBytes,
+	"avif": avif.DecodeBytes,
 }
 
 func main() {

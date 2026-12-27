@@ -567,7 +567,12 @@ func (t *tile) intraBlock(b *block, w4, h4 int) {
 	t.out.blocks = append(t.out.blocks, *b)
 	t.residual(b, w4, h4)
 	if d.lf[0] != nil {
-		t.markEdges(b, w4, h4)
+		d.markEdges(b, w4, h4)
+		if d.lvl != nil {
+			for y := range h4 {
+				fill(d.lvl[(t.by+y)*d.bw+t.bx:][:w4], t.lvl[t.seg])
+			}
+		}
 	}
 
 	td := &txDims[b.tx]
@@ -644,9 +649,9 @@ func (t *tile) residual(b *block, w4, h4 int) {
 	}
 }
 
-// markEdges records transform sizes and filter levels for deblocking.
-func (t *tile) markEdges(b *block, w4, h4 int) {
-	d := t.d
+// markEdges records transform sizes for deblocking.
+func (d *decoder) markEdges(b *block, w4, h4 int) {
+	bx, by := int(b.bx), int(b.by)
 	mark := func(m []uint8, stride, x0, y0, w, h, tx int) {
 		td := &txDims[tx]
 		v := td.lw | td.lh<<3
@@ -666,17 +671,12 @@ func (t *tile) markEdges(b *block, w4, h4 int) {
 			}
 		}
 	}
-	mark(d.lf[0], d.bw, t.bx, t.by, w4, h4, int(b.tx))
+	mark(d.lf[0], d.bw, bx, by, w4, h4, int(b.tx))
 	if b.chroma {
-		x, y := t.bx>>d.sx, t.by>>d.sy
+		x, y := bx>>d.sx, by>>d.sy
 		cw := min((int(blockDimensions[b.bs][0])+d.sx)>>d.sx, d.bw>>d.sx-x)
 		ch := min((int(blockDimensions[b.bs][1])+d.sy)>>d.sy, d.bh>>d.sy-y)
 		mark(d.lf[1], d.bw>>d.sx, x, y, cw, ch, int(b.uvtx))
-	}
-	if d.lvl != nil {
-		for y := range h4 {
-			fill(d.lvl[(t.by+y)*d.bw+t.bx:][:w4], t.lvl[t.seg])
-		}
 	}
 }
 

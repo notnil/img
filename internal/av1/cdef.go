@@ -28,9 +28,7 @@ func init() {
 // and writing to a copy of it.
 func (d *decoder) cdefRow(sy int) {
 	h := d.h
-	depth := d.s.bitDepth - 8
 	var tmp cdefBlock
-	y1 := min((sy+1)*16, d.bh)
 	for sx := range d.w64 {
 		idx := d.cdefIdx[sy*d.w64+sx]
 		if idx < 0 {
@@ -40,49 +38,58 @@ func (d *decoder) cdefRow(sy int) {
 		if ys|cs == 0 {
 			continue
 		}
-		sec := func(v int) int { return (v&3 + v&3/3) << depth }
-		yPri, ySec := ys>>2<<depth, sec(ys)
-		cPri, cSec := cs>>2<<depth, sec(cs)
-		x1 := min((sx+1)*16, d.bw)
-		for y := sy * 16; y < y1; y += 2 {
-			for x := sx * 16; x < x1; x += 2 {
-				if !d.coded[y>>1*d.bw>>1+x>>1] {
-					continue
+		d.cdefBlocks(&tmp, sx, sy, ys, cs)
+	}
+}
+
+// cdefBlocks enhances one block of 64x64 with the given strengths, as the
+// header codes them.
+func (d *decoder) cdefBlocks(tmp *cdefBlock, sx, sy, ys, cs int) {
+	depth := d.s.bitDepth - 8
+	damping := d.h.cdefDamping + depth
+	y1 := min((sy+1)*16, d.bh)
+	sec := func(v int) int { return (v&3 + v&3/3) << depth }
+	yPri, ySec := ys>>2<<depth, sec(ys)
+	cPri, cSec := cs>>2<<depth, sec(cs)
+	x1 := min((sx+1)*16, d.bw)
+	for y := sy * 16; y < y1; y += 2 {
+		for x := sx * 16; x < x1; x += 2 {
+			if !d.coded[y>>1*d.bw>>1+x>>1] {
+				continue
+			}
+			dir, variance := 0, uint32(0)
+			if yPri|cPri != 0 {
+				pl := &d.pl[0]
+				dir, variance = cdefDirection(pl.Pix[y*4*pl.Stride+x*4:], pl.Stride, uint(depth))
+			}
+			if ys != 0 {
+				pri := 0
+				if yPri != 0 && variance != 0 {
+					i := 0
+					if variance>>6 != 0 {
+						i = min(log2(variance>>6), 12)
+					}
+					pri = (yPri*(4+i) + 8) >> 4
 				}
-				dir, variance := 0, uint32(0)
-				if yPri|cPri != 0 {
-					pl := &d.pl[0]
-					dir, variance = cdefDirection(pl.Pix[y*4*pl.Stride+x*4:], pl.Stride, uint(depth))
-				}
-				if ys != 0 {
-					pri := 0
-					if yPri != 0 && variance != 0 {
-						i := 0
-						if variance>>6 != 0 {
-							i = min(log2(variance>>6), 12)
-						}
-						pri = (yPri*(4+i) + 8) >> 4
+				if pri|ySec != 0 {
+					k := dir
+					if yPri == 0 {
+						k = 0
 					}
-					if pri|ySec != 0 {
-						k := dir
-						if yPri == 0 {
-							k = 0
-						}
-						d.cdefApply(&tmp, 0, x*4, y*4, 8, 8, pri, ySec, k, h.cdefDamping+depth)
+					d.cdefApply(tmp, 0, x*4, y*4, 8, 8, pri, ySec, k, damping)
+				}
+			}
+			if cs != 0 && !d.s.mono {
+				k := 0
+				if cPri != 0 {
+					k = dir
+					if d.layout == layout422 {
+						k = int([8]uint8{7, 0, 2, 4, 5, 6, 6, 6}[dir])
 					}
 				}
-				if cs != 0 && !d.s.mono {
-					k := 0
-					if cPri != 0 {
-						k = dir
-						if d.layout == layout422 {
-							k = int([8]uint8{7, 0, 2, 4, 5, 6, 6, 6}[dir])
-						}
-					}
-					for p := 1; p < 3; p++ {
-						d.cdefApply(&tmp, p, x*4>>d.sx, y*4>>d.sy, 8>>d.sx, 8>>d.sy,
-							cPri, cSec, k, h.cdefDamping+depth-1)
-					}
+				for p := 1; p < 3; p++ {
+					d.cdefApply(tmp, p, x*4>>d.sx, y*4>>d.sy, 8>>d.sx, 8>>d.sy,
+						cPri, cSec, k, damping-1)
 				}
 			}
 		}

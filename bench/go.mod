@@ -3,6 +3,7 @@ module github.com/notnil/img/bench
 go 1.27.5
 
 require (
+	github.com/gen2brain/jpegn v0.7.2
 	github.com/notnil/img v0.0.0
 	github.com/woozymasta/png v1.3.0
 )

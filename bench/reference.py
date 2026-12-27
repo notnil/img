@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Reference codecs for the benchmarks, backed by the C libraries that ship
+with Pillow, imagecodecs and pillow-heif.
+
+    reference.py encode SRC_DIR OUT_DIR [format ...]   make the files decoders are timed on
+    reference.py decode FORMAT < file > png            decode with a C library
+"""
+import io
+import os
+import sys
+
+import numpy as np
+from PIL import Image
+
+
+def pil_bytes(im, fmt, **kw):
+    b = io.BytesIO()
+    im.save(b, fmt, **kw)
+    return b.getvalue()
+
+
+def encoders(im):
+    import imagecodecs as ic
+    rgb = im.convert("RGB")
+    a = np.asarray(im)
+
+    def heic(q):
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+        return pil_bytes(im, "HEIF", quality=q)
+
+    return {
+        "jpeg": {
+            "q75": lambda: pil_bytes(rgb, "JPEG", quality=75),
+            "q90": lambda: pil_bytes(rgb, "JPEG", quality=90),
+            "q90prog": lambda: pil_bytes(rgb, "JPEG", quality=90, progressive=True),
+        },
+        "qoi": {"lossless": lambda: ic.qoi_encode(a)},
+        "bmp": {"lossless": lambda: pil_bytes(im, "BMP")},
+        "tiff": {
+            "none": lambda: pil_bytes(im, "TIFF"),
+            "lzw": lambda: pil_bytes(im, "TIFF", compression="tiff_lzw", tiffinfo={317: 2}),
+            "deflate": lambda: pil_bytes(im, "TIFF", compression="tiff_adobe_deflate", tiffinfo={317: 2}),
+            "packbits": lambda: pil_bytes(im, "TIFF", compression="packbits"),
+        },
+        "gif": {"q256": lambda: pil_bytes(rgb.quantize(256, dither=Image.Dither.NONE), "GIF")},
+        "webp": {
+            "q75": lambda: ic.webp_encode(a, level=75, method=4),
+            "q90": lambda: ic.webp_encode(a, level=90, method=4),
+            "lossless": lambda: ic.webp_encode(a, lossless=True, method=4, level=75),
+        },
+        "avif": {
+            "q60": lambda: ic.avif_encode(a, level=60, speed=6, pixelformat="yuv420", numthreads=4),
+            "q80": lambda: ic.avif_encode(a, level=80, speed=6, pixelformat="yuv420", numthreads=4),
+        },
+        "jxl": {
+            "q90": lambda: ic.jpegxl_encode(a, distance=1.0, effort=7, numthreads=4),
+            "lossless": lambda: ic.jpegxl_encode(a, lossless=True, effort=3, numthreads=4),
+        },
+        "heic": {"q50": lambda: heic(50), "q75": lambda: heic(75)},
+    }
+
+
+def decode(fmt, data):
+    import imagecodecs as ic
+    if fmt == "heic":
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    if fmt in ("jpeg", "bmp", "gif", "tiff", "heic"):
+        im = Image.open(io.BytesIO(data))
+        return im if im.mode in ("RGBA", "L", "I;16") else im.convert("RGBA" if "transparency" in im.info else "RGB")
+    a = {"qoi": ic.qoi_decode, "webp": ic.webp_decode, "avif": ic.avif_decode, "jxl": ic.jpegxl_decode}[fmt](data)
+    if a.dtype != np.uint8:
+        a = (a >> 8).astype(np.uint8)
+    return Image.fromarray(a.squeeze())
+
+
+def main():
+    if sys.argv[1] == "decode":
+        im = decode(sys.argv[2], sys.stdin.buffer.read())
+        im.save(sys.stdout.buffer, "PNG", compress_level=1)
+        return
+    src, out, only = sys.argv[2], sys.argv[3], sys.argv[4:]
+    for f in sorted(os.listdir(src)):
+        im = Image.open(os.path.join(src, f))
+        im.load()
+        for fmt, sets in encoders(im).items():
+            if only and fmt not in only:
+                continue
+            os.makedirs(os.path.join(out, fmt), exist_ok=True)
+            for name, fn in sets.items():
+                path = os.path.join(out, fmt, os.path.splitext(f)[0] + "." + name)
+                if os.path.exists(path):
+                    continue
+                try:
+                    data = fn()
+                except Exception as e:
+                    print("skip", path, e, file=sys.stderr)
+                    continue
+                with open(path, "wb") as o:
+                    o.write(data)
+
+
+main()

@@ -6,6 +6,7 @@ import (
 
 	"github.com/notnil/img/internal/bitio"
 	"github.com/notnil/img/internal/huff"
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -78,14 +79,31 @@ func prefix(v int) (sym, n, extra int) {
 	return 2*h + v>>n&1, n, v & (1<<n - 1)
 }
 
+// Tokens and the state of the optimal parser are recycled.
+var (
+	tokenPool mem.Pool[token]
+	matchPool mem.Pool[match]
+	countPool mem.Pool[symCount]
+)
+
+// keep returns a copy of toks that takes no more room than it needs, and takes
+// back toks.
+func keep(toks []token) []token {
+	out := tokenPool.Get(len(toks))
+	copy(out, toks)
+	tokenPool.Put(toks)
+	return out
+}
+
 // links chains every position to the previous one that starts with the same
-// two pixels.
+// two pixels. The result belongs to mem.Int32.
 func links(p []uint32) []int32 {
-	table := make([]int32, 1<<hashBits)
+	table := mem.Int32.Get(1 << hashBits)
+	defer mem.Int32.Put(table)
 	for i := range table {
 		table[i] = -1
 	}
-	prev := make([]int32, len(p))
+	prev := mem.Int32.Get(len(p))
 	for i := 0; i+1 < len(p); i++ {
 		h := (p[i]*0x9E3779B1 ^ p[i+1]*0x85EBCA6B) * 0xC2B2AE35 >> (32 - hashBits)
 		prev[i] = table[h]
@@ -141,7 +159,7 @@ func find(p []uint32, prev []int32, i, w, end, depth int) (m match) {
 
 // parse turns p[lo:hi] into tokens without the colour cache.
 func parseGreedy(p []uint32, prev []int32, w, lo, hi, depth int) []token {
-	toks := make([]token, 0, (hi-lo)/2+16)
+	toks := tokenPool.Get(hi - lo)[:0]
 	for i := lo; i < hi; {
 		m := find(p, prev, i, w, hi, depth)
 		if m.n < 4 && !(m.n == 3 && m.dist == 1) {
@@ -168,22 +186,26 @@ func parseGreedy(p []uint32, prev []int32, w, lo, hi, depth int) []token {
 		toks = append(toks, copyToken(m, w))
 		i += m.n
 	}
-	return toks
+	return keep(toks)
 }
 
 // parseOptimal finds the cheapest sequence of tokens for p[lo:hi], given the
 // price of each symbol.
 func parseOptimal(p []uint32, prev []int32, w, lo, hi, depth, cacheBits int, price []float32) []token {
 	n := hi - lo
-	cost := make([]float32, n+1)
-	from := make([]match, n+1) // the step that leads here; literals have n == 1
+	cost := mem.Float32.Get(n + 1)
+	defer mem.Float32.Put(cost)
+	cost[0] = 0
+	from := matchPool.Get(n + 1) // the step that leads here; literals have n == 1
+	defer matchPool.Put(from)
 	for i := range cost[1:] {
 		cost[1+i] = math.MaxFloat32
 	}
 	var cache []uint32
 	shift := uint(32 - cacheBits)
 	if cacheBits > 0 {
-		cache = make([]uint32, 1<<cacheBits)
+		cache = mem.Uint32.Zeroed(1 << cacheBits)
+		defer mem.Uint32.Put(cache)
 	}
 	copyPrice := func(m match) float32 {
 		s, a, _ := prefix(m.n)
@@ -232,18 +254,22 @@ func parseOptimal(p []uint32, prev []int32, w, lo, hi, depth, cacheBits int, pri
 			relax(match{m.n - 2, m.dist})
 		}
 	}
-	var toks []token
+	toks := tokenPool.Get(n)
+	at := n
 	for i := n; i > 0; {
 		m := from[i]
 		i -= m.n
+		at--
 		if m.dist == 0 {
-			toks = append(toks, tokLiteral|token(p[lo+i]))
+			toks[at] = tokLiteral | token(p[lo+i])
 		} else {
-			toks = append(toks, copyToken(m, w))
+			toks[at] = copyToken(m, w)
 		}
 	}
-	slices.Reverse(toks)
-	return toks
+	out := tokenPool.Get(n - at)
+	copy(out, toks[at:])
+	tokenPool.Put(toks)
+	return out
 }
 
 func copyToken(m match, w int) token {
@@ -339,32 +365,39 @@ func entropy(p histogram) float32 {
 	return max(sum+float32(n)*log2(n), float32(n)) + 40 + 3*float32(used) + 2.5*float32(runs)
 }
 
-// withCache replaces literals that a colour cache of the given size would
-// hold.
-func withCache(p []uint32, toks []token, bits int) []token {
-	cache := make([]uint32, 1<<bits)
+// withCache goes through the tokens of p in order with a colour cache of 1<<bits
+// entries and adds them to hist, if it is not nil. With change set, literals
+// that the cache holds are replaced.
+func withCache(p []uint32, chunks [][]token, bits int, hist histogram, change bool) {
+	cache := mem.Uint32.Zeroed(1 << bits) // as in the decoder
+	defer mem.Uint32.Put(cache)
 	shift := uint(32 - bits)
-	out := make([]token, len(toks))
 	i := 0
-	for k, t := range toks {
-		if t&kindMask == tokCopy {
-			for _, v := range p[i : i+t.pixels()] {
-				cache[v*cacheMul>>shift] = v
+	for _, toks := range chunks {
+		for k, t := range toks {
+			if t&kindMask == tokCopy {
+				n := t.pixels()
+				for _, v := range p[i : i+n] {
+					cache[v*cacheMul>>shift] = v
+				}
+				i += n
+			} else {
+				v := uint32(t)
+				slot := v * cacheMul >> shift
+				if cache[slot] == v {
+					t = tokCache | token(slot)
+					if change {
+						toks[k] = t
+					}
+				}
+				cache[slot] = v
+				i++
 			}
-			i += t.pixels()
-		} else {
-			v := uint32(t)
-			slot := v * cacheMul >> shift
-			// The decoder's cache starts out as zeros.
-			if cache[slot] == v {
-				t = tokCache | token(slot)
+			if hist != nil {
+				hist.add(t)
 			}
-			cache[slot] = v
-			i++
 		}
-		out[k] = t
 	}
-	return out
 }
 
 // image writes p, w pixels wide, as an entropy coded image. Only the main
@@ -372,6 +405,7 @@ func withCache(p []uint32, toks []token, bits int) []token {
 func (e *llEncoder) image(p []uint32, w int, top bool) {
 	h := len(p) / w
 	prev := links(p)
+	defer mem.Int32.Put(prev)
 	depth := [4]int{0, 8, 32, 128}[e.effort]
 	rows := h
 	if top {
@@ -379,6 +413,11 @@ func (e *llEncoder) image(p []uint32, w int, top bool) {
 	}
 	n := (h + rows - 1) / rows
 	chunks := make([][]token, n)
+	defer func() {
+		for _, c := range chunks {
+			tokenPool.Put(c)
+		}
+	}()
 	workers := e.workers
 	if len(p) < 1<<15 {
 		workers = 1
@@ -393,34 +432,29 @@ func (e *llEncoder) image(p []uint32, w int, top bool) {
 		return
 	}
 
-	toks, cacheBits := e.pickCache(p, chunks, workers)
+	cacheBits, hist := e.pickCache(p, chunks, workers)
 	copied := 0
-	for _, t := range toks {
-		if t&kindMask == tokCopy {
-			copied += t.pixels()
+	for _, toks := range chunks {
+		for _, t := range toks {
+			if t&kindMask == tokCopy {
+				copied += t.pixels()
+			}
 		}
 	}
 	if e.effort > 1 && copied > len(p)/8 {
 		for range e.effort - 1 {
-			hist := newHistogram(cacheBits)
-			for _, t := range toks {
-				hist.add(t)
-			}
 			price := hist.prices()
 			par.Each(n, workers, func(i int) {
 				lo, hi := i*rows*w, min(h, (i+1)*rows)*w
+				tokenPool.Put(chunks[i])
 				chunks[i] = parseOptimal(p, prev, w, lo, hi, depth, cacheBits, price)
 			})
-			toks, cacheBits = e.pickCache(p, chunks, workers)
+			cacheBits, hist = e.pickCache(p, chunks, workers)
 		}
 	}
 	starts := make([]int, n)
-	at := 0
-	for i := range chunks {
-		k := len(chunks[i])
+	for i := range starts {
 		starts[i] = i * rows * w
-		chunks[i] = toks[at : at+k]
-		at += k
 	}
 	if cacheBits > 0 {
 		e.w.Put(1, 1)
@@ -452,32 +486,27 @@ func (e *llEncoder) image(p []uint32, w int, top bool) {
 	e.tokens(chunks, starts, w, h, cacheBits, groups, bits, workers)
 }
 
-// pickCache decides on a size for the colour cache and applies it.
-func (e *llEncoder) pickCache(p []uint32, chunks [][]token, workers int) ([]token, int) {
-	count := 0
-	for _, c := range chunks {
-		count += len(c)
-	}
-	all := make([]token, 0, count)
-	for _, c := range chunks {
-		all = append(all, c...)
-	}
+// pickCache decides on a size for the colour cache and applies it. It also
+// returns the counts of the final tokens.
+func (e *llEncoder) pickCache(p []uint32, chunks [][]token, workers int) (bits int, hist histogram) {
 	sizes := []int{0, 10, 8, 6, 4}
 	if e.effort == 1 {
 		sizes = []int{0, 9}
 	}
-	parsed := make([][]token, len(sizes))
+	hists := make([]histogram, len(sizes))
 	costs := make([]float32, len(sizes))
 	try := func(i int) {
-		parsed[i] = all
+		hists[i] = newHistogram(sizes[i])
 		if sizes[i] > 0 {
-			parsed[i] = withCache(p, all, sizes[i])
+			withCache(p, chunks, sizes[i], hists[i], false)
+		} else {
+			for _, toks := range chunks {
+				for _, t := range toks {
+					hists[i].add(t)
+				}
+			}
 		}
-		hist := newHistogram(sizes[i])
-		for _, t := range parsed[i] {
-			hist.add(t)
-		}
-		costs[i] = hist.cost()
+		costs[i] = hists[i].cost()
 	}
 	par.Each(2, workers, try)
 	best := 0
@@ -489,7 +518,10 @@ func (e *llEncoder) pickCache(p []uint32, chunks [][]token, workers int) ([]toke
 			}
 		}
 	}
-	return parsed[best], sizes[best]
+	if sizes[best] > 0 {
+		withCache(p, chunks, sizes[best], nil, true)
+	}
+	return sizes[best], hists[best]
 }
 
 type symCount struct {
@@ -502,60 +534,102 @@ func cluster(chunks [][]token, starts []int, w, h, bits, cacheBits, k, workers i
 	tw, th := subSize(w, bits), subSize(h, bits)
 	size := len(newHistogram(cacheBits))
 	groups = make([]uint16, tw*th)
-	// Collect the symbols of each tile. Tokens belong to the tile where they
-	// start.
-	tiles := make([][]uint16, tw*th)
-	add := func(t int, s int) { tiles[t] = append(tiles[t], uint16(s)) }
-	for c, toks := range chunks {
-		pos := starts[c]
-		x, y := pos%w, pos/w
-		for _, t := range toks {
-			k := y>>bits*tw + x>>bits
+	tiles := tw * th
+	if tiles == 1 {
+		return groups, make([]histogram, 1)
+	}
+	// Count the symbols of each tile and rank the tiles by their own entropy.
+	// Tokens belong to the tile where they start.
+	counts := make([][]symCount, tiles)
+	rank := make([]float32, tiles)
+	stores := make([][]symCount, th)
+	par.Each(th, workers, func(ty int) {
+		// Find the first token of this row of tiles.
+		from, to := ty<<bits*w, min(h, (ty+1)<<bits)*w
+		c := 0
+		for c+1 < len(starts) && starts[c+1] <= from {
+			c++
+		}
+		pos, k := starts[c], 0
+		for pos < from {
+			if k == len(chunks[c]) {
+				c, k = c+1, 0
+				continue
+			}
+			pos += chunks[c][k].pixels()
+			k++
+		}
+		syms := make([][]uint16, tw)
+		for t := range syms {
+			syms[t] = mem.Uint16.Get(5 << (2 * bits))[:0]
+		}
+		for x := pos % w; pos < to; {
+			if k == len(chunks[c]) {
+				if c++; c == len(chunks) {
+					break
+				}
+				k = 0
+				continue
+			}
+			t := chunks[c][k]
+			k++
+			l := &syms[x>>bits]
 			switch t & kindMask {
 			case tokLiteral:
-				tiles[k] = append(tiles[k], uint16(symGreenAt+t>>8&0xFF), uint16(symRed+t>>16&0xFF), uint16(symBlue+t&0xFF), uint16(symAlpha+t>>24&0xFF))
+				*l = append(*l, uint16(symGreenAt+t>>8&0xFF), uint16(symRed+t>>16&0xFF), uint16(symBlue+t&0xFF), uint16(symAlpha+t>>24&0xFF))
 			case tokCache:
-				add(k, symGreenAt+cacheBase+int(t&0xFFFF))
+				*l = append(*l, uint16(symGreenAt+cacheBase+int(t&0xFFFF)))
 			default:
 				s, _, _ := prefix(int(t >> 32 & 0x1FFF))
 				d, _, _ := prefix(int(uint32(t)))
-				tiles[k] = append(tiles[k], uint16(symGreenAt+numLiteral+s), uint16(symDist+d))
+				*l = append(*l, uint16(symGreenAt+numLiteral+s), uint16(symDist+d))
 			}
-			for x += t.pixels(); x >= w; x -= w {
-				y++
+			n := t.pixels()
+			pos += n
+			for x += n; x >= w; x -= w {
 			}
 		}
-	}
-	if len(tiles) == 1 {
-		return groups, make([]histogram, 1)
-	}
-	// Condense them into counts, and rank the tiles by their own entropy.
-	counts := make([][]symCount, len(tiles))
-	rank := make([]float32, len(tiles))
-	par.Rows(len(tiles), 16, workers, func(lo, hi int) {
-		hist := make(histogram, size)
-		for i := lo; i < hi; i++ {
-			var list []symCount
-			for _, s := range tiles[i] {
+		hist := histogram(mem.Uint32.Zeroed(size))
+		total := 0
+		for _, l := range syms {
+			total += len(l)
+		}
+		store := countPool.Get(total)[:0]
+		var ends []int
+		for i, l := range syms {
+			for _, s := range l {
 				hist[s]++
 			}
-			for _, s := range tiles[i] {
+			rank[ty*tw+i] = hist.cost()
+			at := len(store)
+			for _, s := range l {
 				if n := hist[s]; n != 0 {
-					list = append(list, symCount{s, uint16(min(n, 65535))})
+					store = append(store, symCount{s, uint16(min(n, 65535))})
 					hist[s] = 0
 				}
 			}
-			counts[i] = list
-			for _, c := range list {
-				hist[c.sym] = uint32(c.n)
-			}
-			rank[i] = hist.cost()
-			for _, c := range list {
-				hist[c.sym] = 0
-			}
+			ends = append(ends, at)
+			mem.Uint16.Put(l)
 		}
+		mem.Uint32.Put(hist)
+		exact := countPool.Get(len(store))
+		copy(exact, store)
+		countPool.Put(store)
+		for i, at := range ends {
+			end := len(exact)
+			if i+1 < len(ends) {
+				end = ends[i+1]
+			}
+			counts[ty*tw+i] = exact[at:end]
+		}
+		stores[ty] = exact
 	})
-	order := make([]int, len(tiles))
+	defer func() {
+		for _, s := range stores {
+			countPool.Put(s)
+		}
+	}()
+	order := make([]int, tiles)
 	for i := range order {
 		order[i] = i
 	}
@@ -568,31 +642,33 @@ func cluster(chunks [][]token, starts []int, w, h, bits, cacheBits, k, workers i
 		}
 		return 0
 	})
-	k = min(k, len(tiles))
+	k = min(k, tiles)
 	for i, t := range order {
 		groups[t] = uint16(i * k / len(order))
 	}
-	sum := func() []histogram {
-		hs := make([]histogram, k)
+	hists = make([]histogram, k)
+	for g := range hists {
+		hists[g] = make(histogram, size)
+	}
+	sum := func() {
 		par.Each(k, workers, func(g int) {
-			hs[g] = make(histogram, size)
+			clear(hists[g])
 			for i, list := range counts {
 				if int(groups[i]) == g {
 					for _, c := range list {
-						hs[g][c.sym] += uint32(c.n)
+						hists[g][c.sym] += uint32(c.n)
 					}
 				}
 			}
 		})
-		return hs
 	}
-	hists = sum()
+	sum()
+	prices := make([][]float32, k)
 	for range 5 {
-		prices := make([][]float32, k)
 		par.Each(k, workers, func(g int) {
 			prices[g] = hists[g].prices()
 		})
-		par.Rows(len(tiles), 16, workers, func(lo, hi int) {
+		par.Rows(tiles, 16, workers, func(lo, hi int) {
 			for i := lo; i < hi; i++ {
 				best, at := float32(math.MaxFloat32), 0
 				for g, p := range prices {
@@ -607,7 +683,7 @@ func cluster(chunks [][]token, starts []int, w, h, bits, cacheBits, k, workers i
 				groups[i] = uint16(at)
 			}
 		})
-		hists = sum()
+		sum()
 	}
 	return merge(groups, hists, workers)
 }
@@ -651,7 +727,8 @@ func merge(groups []uint16, hists []histogram, workers int) ([]uint16, []histogr
 		}
 	}
 	joint := func(a, b histogram) float32 {
-		sum := make(histogram, len(a))
+		sum := histogram(mem.Uint32.Get(len(a)))
+		defer mem.Uint32.Put(sum)
 		for i, v := range a {
 			sum[i] = v + b[i]
 		}
@@ -758,8 +835,9 @@ func (e *llEncoder) tokens(chunks [][]token, starts []int, w, h, cacheBits int, 
 		}
 	}
 	parts := make([]bitio.Bits, len(chunks))
-	par.Each(len(chunks), workers, func(c int) {
-		var b bitio.Writer
+	all := e.w.Bits()
+	par.Ordered(len(chunks), workers, func(c int) {
+		b := bitio.NewWriter(mem.Bytes.Get(5*len(chunks[c]) + 64))
 		x, y := starts[c]%w, starts[c]/w
 		put := func(v uint32) { b.Put(v>>8, uint(v&0xFF)) }
 		for _, t := range chunks[c] {
@@ -785,11 +863,18 @@ func (e *llEncoder) tokens(chunks [][]token, starts []int, w, h, cacheBits int, 
 			}
 		}
 		parts[c] = b.Bits()
+	}, func(c int) error {
+		if need := len(all.B) + len(parts[c].B) + 8; need > cap(all.B) {
+			// Guess the final size from what is done.
+			b := mem.Bytes.Get(max(need+need/4, need*len(chunks)/(c+1)))
+			b = b[:copy(b, all.B)]
+			mem.Bytes.Put(all.B)
+			all.B = b
+		}
+		all.Append(parts[c])
+		mem.Bytes.Put(parts[c].B)
+		return nil
 	})
-	all := e.w.Bits()
-	for _, p := range parts {
-		all.Append(p)
-	}
 	e.w = bitio.From(all)
 }
 

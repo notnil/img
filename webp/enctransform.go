@@ -4,10 +4,12 @@ import (
 	"math"
 	"slices"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
-// lossless writes the transforms and pixels of an image. It may overwrite p.
+// lossless writes the transforms and pixels of an image. It takes p, which goes
+// back to mem.Uint32.
 func (e *llEncoder) lossless(p []uint32, w, h int) {
 	if pal := findPalette(p); pal != nil {
 		e.paletted(p, w, h, pal)
@@ -22,13 +24,16 @@ func (e *llEncoder) lossless(p []uint32, w, h int) {
 				p[lo*w+i] = subGreen(v)
 			}
 		})
-		p = e.predict(p, w, h)
+		q := e.predict(p, w, h)
+		mem.Uint32.Put(p)
+		p = q
 		if e.effort > 1 {
 			e.crossColor(p, w, h)
 		}
 	}
 	e.w.Put(0, 1)
 	e.image(p, w, true)
+	mem.Uint32.Put(p)
 }
 
 func subGreen(v uint32) uint32 {
@@ -90,7 +95,7 @@ func (e *llEncoder) paletted(p []uint32, w, h int, pal []uint32) {
 		bits = 1
 	}
 	cw := subSize(w, bits)
-	out := make([]uint32, cw*h)
+	out := mem.Uint32.Zeroed(cw * h)
 	par.Rows(h, 1+(1<<16)/w, e.workers, func(lo, hi int) {
 		last, lastIdx := pal[0], uint32(0)
 		for y := lo; y < hi; y++ {
@@ -104,8 +109,10 @@ func (e *llEncoder) paletted(p []uint32, w, h int, pal []uint32) {
 			}
 		}
 	})
+	mem.Uint32.Put(p)
 	e.w.Put(0, 1)
 	e.image(out, cw, true)
+	mem.Uint32.Put(out)
 }
 
 // preferSpatial guesses whether prediction helps. Drawings and screenshots
@@ -286,11 +293,12 @@ func (e *llEncoder) predict(p []uint32, w, h int) []uint32 {
 		list = []int{11, 12, 13, 7, 1, 2, 3, 4, 5, 6, 8, 9, 10}
 		passes = 2
 	}
-	out := make([]uint32, len(p))
+	out := mem.Uint32.Get(len(p))
 	prices := guessPrices()
 	for pass := range passes {
 		par.Each(th, e.workers, func(ty int) {
-			buf := make([]uint32, 1<<bits)
+			buf := mem.Uint32.Get(1 << bits)
+			defer mem.Uint32.Put(buf)
 			for tx := range tw {
 				k := ty*tw + tx
 				x0, x1 := max(1, tx<<bits), min((tx+1)<<bits, w)

@@ -71,3 +71,6 @@ func From(b Bits) Writer {
 	}
 	return w
 }
+
+// NewWriter returns a writer that uses the memory of buf.
+func NewWriter(buf []byte) Writer { return Writer{buf: buf[:0]} }

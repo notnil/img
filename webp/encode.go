@@ -6,6 +6,8 @@ import (
 	"image"
 	"io"
 
+	"github.com/notnil/img/internal/mem"
+	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/pix"
 )
 
@@ -50,10 +52,12 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 		return encodeLossy(w, m, &opt)
 	}
 	p, stride, opaque := pix.NRGBA(m)
-	argb := make([]uint32, width*height)
-	for y := range height {
-		pix.ToARGB(argb[y*width:(y+1)*width], p[y*stride:][:4*width])
-	}
+	argb := mem.Uint32.Get(width * height)
+	par.Rows(height, 1+(1<<18)/width, opt.Workers, func(lo, hi int) {
+		for y := lo; y < hi; y++ {
+			pix.ToARGB(argb[y*width:(y+1)*width], p[y*stride:][:4*width])
+		}
+	})
 	e := llEncoder{effort: opt.Effort, workers: opt.Workers}
 	if width*height < 1<<15 {
 		e.workers = 1
@@ -68,7 +72,9 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	}
 	e.w.Put(0, 3)
 	e.lossless(argb, width, height)
-	return writeRIFF(w, chunk{"VP8L", e.w.Bits().B})
+	data := e.w.Bits().B
+	defer mem.Bytes.Put(data)
+	return writeRIFF(w, chunk{"VP8L", data})
 }
 
 type chunk struct {

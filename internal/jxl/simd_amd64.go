@@ -126,47 +126,66 @@ func smoothRow(o, t, m, b []float32, w int, k0, k1, k2 float32) {
 	archsimd.ClearAVXUpperBits()
 }
 
-func (e *edgeFilter) eight(out [][]float32, rows *[3][7][]float32, at int, sigma float32, mul *lanes) {
-	if !hasAVX2 || len(out) != 3 {
-		e.eightScalar(out, rows, at, sigma, mul)
+func diffRow(d []float32, a, b *[3][]float32, scales []float32, n int) {
+	if !hasAVX2 || len(scales) != 3 {
+		diffRowScalar(d, a, b, scales, n)
 		return
 	}
-	k := archsimd.LoadFloat32x8Array(mul).Mul(archsimd.BroadcastFloat32x8(sigma))
+	a0, a1, a2, b0, b1, b2 := a[0][:n], a[1][:n], a[2][:n], b[0][:n], b[1][:n], b[2][:n]
+	k0, k1, k2 := archsimd.BroadcastFloat32x8(scales[0]), archsimd.BroadcastFloat32x8(scales[1]), archsimd.BroadcastFloat32x8(scales[2])
+	x := 0
+	for ; x+8 <= n; x += 8 {
+		v0 := archsimd.LoadFloat32x8Array(rows8(a0, x)).Sub(archsimd.LoadFloat32x8Array(rows8(b0, x))).Abs()
+		v1 := archsimd.LoadFloat32x8Array(rows8(a1, x)).Sub(archsimd.LoadFloat32x8Array(rows8(b1, x))).Abs()
+		v2 := archsimd.LoadFloat32x8Array(rows8(a2, x)).Sub(archsimd.LoadFloat32x8Array(rows8(b2, x))).Abs()
+		v0.Mul(k0).Add(v1.Mul(k1)).Add(v2.Mul(k2)).StoreArray(rows8(d, x))
+	}
+	archsimd.ClearAVXUpperBits()
+	if x < n {
+		diffRowScalar(d[x:], &[3][]float32{a0[x:], a1[x:], a2[x:]}, &[3][]float32{b0[x:], b1[x:], b2[x:]}, scales, n-x)
+	}
+}
+
+func (t *edgeRow) filter(out [][]float32, sigma []float32) {
+	if !hasAVX2 || len(out) != 3 {
+		t.filterScalar(out, sigma, 0)
+		return
+	}
+	mul := archsimd.LoadFloat32x8Array(&t.mul)
 	one := archsimd.BroadcastFloat32x8(1)
 	zero := one.Sub(one)
-	total := one
-	// Rows from 3 left of the block, so that offsets are not negative.
-	var win [3][7]*[16]float32
-	for c := range win {
-		for i := range win[c] {
-			if r := rows[c][i]; r != nil {
-				win[c][i] = (*[16]float32)(r[at-4:])
+	o0, o1, o2 := out[0][pad:], out[1][pad:], out[2][pad:]
+	for i, v := range sigma {
+		x := i * 8
+		s0 := archsimd.LoadFloat32x8Array(rows8(t.self[0], x))
+		s1 := archsimd.LoadFloat32x8Array(rows8(t.self[1], x))
+		s2 := archsimd.LoadFloat32x8Array(rows8(t.self[2], x))
+		if v >= minSigma {
+			k := archsimd.BroadcastFloat32x8(v).Mul(mul)
+			total := one
+			for j := range t.n & 15 {
+				near, diff := &t.near[j], t.diff[j]
+				var d archsimd.Float32x8
+				if t.cross {
+					five := (*[10]float32)(diff[x:])
+					d = archsimd.LoadFloat32x8Array((*lanes)(five[1:])).Add(archsimd.LoadFloat32x8Array((*lanes)(five[:]))).
+						Add(archsimd.LoadFloat32x8Array(rows8(t.above[j], x))).Add(archsimd.LoadFloat32x8Array((*lanes)(five[2:]))).
+						Add(archsimd.LoadFloat32x8Array(rows8(t.below[j], x)))
+				} else {
+					d = archsimd.LoadFloat32x8Array(rows8(diff, x))
+				}
+				w := d.Mul(k).Add(one).Max(zero)
+				total = total.Add(w)
+				s0 = s0.Add(archsimd.LoadFloat32x8Array(rows8(near[0], x)).Mul(w))
+				s1 = s1.Add(archsimd.LoadFloat32x8Array(rows8(near[1], x)).Mul(w))
+				s2 = s2.Add(archsimd.LoadFloat32x8Array(rows8(near[2], x)).Mul(w))
 			}
+			s0, s1, s2 = s0.Div(total), s1.Div(total), s2.Div(total)
 		}
+		s0.StoreArray(rows8(o0, x))
+		s1.StoreArray(rows8(o1, x))
+		s2.StoreArray(rows8(o2, x))
 	}
-	s0 := archsimd.LoadFloat32x8Array((*lanes)(win[0][3][4:]))
-	s1 := archsimd.LoadFloat32x8Array((*lanes)(win[1][3][4:]))
-	s2 := archsimd.LoadFloat32x8Array((*lanes)(win[2][3][4:]))
-	k0, k1, k2 := archsimd.BroadcastFloat32x8(e.scales[0]), archsimd.BroadcastFloat32x8(e.scales[1]), archsimd.BroadcastFloat32x8(e.scales[2])
-	for _, o := range e.offsets {
-		var d0, d1, d2 archsimd.Float32x8
-		for _, a := range e.around {
-			ay, ax := (3+a[1])&7, (4+a[0])&7
-			by, bx := (3+a[1]+o[1])&7, (4+a[0]+o[0])&7
-			d0 = d0.Add(archsimd.LoadFloat32x8Array((*lanes)(win[0][ay][ax:])).Sub(archsimd.LoadFloat32x8Array((*lanes)(win[0][by][bx:]))).Abs())
-			d1 = d1.Add(archsimd.LoadFloat32x8Array((*lanes)(win[1][ay][ax:])).Sub(archsimd.LoadFloat32x8Array((*lanes)(win[1][by][bx:]))).Abs())
-			d2 = d2.Add(archsimd.LoadFloat32x8Array((*lanes)(win[2][ay][ax:])).Sub(archsimd.LoadFloat32x8Array((*lanes)(win[2][by][bx:]))).Abs())
-		}
-		w := d0.Mul(k0).Add(d1.Mul(k1)).Add(d2.Mul(k2)).Mul(k).Add(one).Max(zero)
-		total = total.Add(w)
-		y, x := (3+o[1])&7, (4+o[0])&7
-		s0 = s0.Add(archsimd.LoadFloat32x8Array((*lanes)(win[0][y][x:])).Mul(w))
-		s1 = s1.Add(archsimd.LoadFloat32x8Array((*lanes)(win[1][y][x:])).Mul(w))
-		s2 = s2.Add(archsimd.LoadFloat32x8Array((*lanes)(win[2][y][x:])).Mul(w))
-	}
-	s0.Div(total).StoreArray(rows8(out[0], at))
-	s1.Div(total).StoreArray(rows8(out[1], at))
-	s2.Div(total).StoreArray(rows8(out[2], at))
 	archsimd.ClearAVXUpperBits()
 }
 

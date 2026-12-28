@@ -111,21 +111,34 @@ func TestKernels(t *testing.T) {
 			qa != qb || !slices.Equal(co, cb) {
 			bad["quantize"]++
 		}
-		var rows [3][7][]float32
-		for i := range rows {
-			for y := range rows[i] {
-				rows[i][y] = floats(40, 1)
+		row := edgeRow{n: 1 + rng.IntN(maxNeighbours), cross: rng.IntN(2) == 0, mul: [8]float32(floats(8, 1))}
+		planes := func() (p [3][]float32) {
+			for i := range p {
+				p[i] = floats(40, 1)
+			}
+			return
+		}
+		row.self = planes()
+		for i := range row.n {
+			row.near[i] = planes()
+			k := planes()
+			row.diff[i], row.above[i], row.below[i] = k[0], k[1], k[2]
+		}
+		sigma := []float32{-0.5, -5, -1}
+		ea, eb := planes(), planes()
+		row.filter(ea[:], sigma)
+		row.filterScalar(eb[:], sigma, 0)
+		for c := range ea {
+			if !slices.Equal(ea[c][pad:pad+24], eb[c][pad:pad+24]) {
+				bad["edgeRow.filter"]++
 			}
 		}
-		mul := lanes(floats(8, 1))
-		for i := range mul {
-			mul[i] = abs(mul[i])
-		}
-		e := edgeFilter{scales: []float32{40, 5, 3.5}, offsets: [][][2]int{farther, nearby}[rng.IntN(2)], around: [][][2]int{center, cross}[rng.IntN(2)]}
-		e.eight(g[:], &rows, 16, -0.03, &mul)
-		e.eightScalar(h[:], &rows, 16, -0.03, &mul)
-		if !slices.Equal(g[2][16:24], h[2][16:24]) || !slices.Equal(g[1][16:24], h[1][16:24]) {
-			bad["edgeFilter"]++
+		pa, pb := planes(), planes()
+		wide := 1 + rng.IntN(40)
+		diffRow(ea[0], &pa, &pb, []float32{40, 5, 3.5}, wide)
+		diffRowScalar(eb[0], &pa, &pb, []float32{40, 5, 3.5}, wide)
+		if !slices.Equal(ea[0][:wide], eb[0][:wide]) {
+			bad["diffRow"]++
 		}
 	}
 	for k, n := range bad {

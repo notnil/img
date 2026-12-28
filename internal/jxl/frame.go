@@ -237,6 +237,23 @@ func (f *frame) decodeModularGroup(r *bitReader, dim, gx, gy, lo, hi, stream int
 			for y := range v.h {
 				copy(v.row(y), m.channels[i].row(y))
 			}
+			m.channels[i].release()
+		}
+	}
+}
+
+// release recycles what the frame no longer needs once it is rendered.
+func (f *frame) release() {
+	for _, c := range f.mod.channels {
+		c.release()
+	}
+	if f.lossy == nil {
+		return
+	}
+	for c := range f.color {
+		f.color[c].release()
+		if f.header.flags&flagUseDC == 0 {
+			f.lossy.dc[c].release()
 		}
 	}
 }
@@ -299,13 +316,13 @@ func (f *frame) render(emit func(y int, rows [][]float32)) {
 		if h.epf > 0 {
 			e := edge
 			if h.epf == 3 {
-				e.offsets, e.around = farther, cross
+				e.offsets, e.cross = farther, true
 				last = e.stage(last, h.epfSigma0)
 			}
-			e.offsets, e.around = nearby, cross
+			e.offsets, e.cross = nearby, true
 			last = e.stage(last, 1)
 			if h.epf >= 2 {
-				e.around = center
+				e.cross = false
 				last = e.stage(last, h.epfSigma2)
 			}
 		}
@@ -349,6 +366,10 @@ func (f *frame) render(emit func(y int, rows [][]float32)) {
 				f.noise.add([3][]float32(rows), y, c.x(c.dcX), c.b(c.dcB))
 			}
 			emit(y, rows)
+		}
+		last.release()
+		for _, e := range extras {
+			e.release()
 		}
 	})
 }

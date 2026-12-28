@@ -223,6 +223,9 @@ func (f *frame) decodeDC(r *bitReader, g int, sc *modularScratch) {
 		}
 	}
 	if v.contexts.dcCount == 1 {
+		for _, c := range m.channels {
+			c.release()
+		}
 		return
 	}
 	above := func(limits []int32, v int32) (n int) {
@@ -241,6 +244,9 @@ func (f *frame) decodeDC(r *bitReader, g int, sc *modularScratch) {
 			i := above(l[0], qx[x>>h.hs[0]])*(len(l[2])+1) + above(l[2], qb[x>>h.hs[2]])
 			row[x] = uint8(i*(len(l[1])+1) + above(l[1], qy[x>>h.hs[1]]))
 		}
+	}
+	for _, c := range m.channels {
+		c.release()
 	}
 }
 
@@ -342,6 +348,9 @@ func (f *frame) smoothDC() {
 			}
 		}
 	})
+	for c := range v.dc {
+		v.dc[c].release()
+	}
 	v.dc = out
 }
 

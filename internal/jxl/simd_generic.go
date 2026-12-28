@@ -12,9 +12,11 @@ func smoothRow(o, t, m, b []float32, w int, k0, k1, k2 float32) {
 	smoothRowScalar(o, t, m, b, w, k0, k1, k2)
 }
 
-func (e *edgeFilter) eight(out [][]float32, rows *[3][7][]float32, at int, sigma float32, mul *lanes) {
-	e.eightScalar(out, rows, at, sigma, mul)
+func diffRow(d []float32, a, b *[3][]float32, scales []float32, n int) {
+	diffRowScalar(d, a, b, scales, n)
 }
+
+func (t *edgeRow) filter(out [][]float32, sigma []float32) { t.filterScalar(out, sigma, 0) }
 
 func (c *converter) row(x, y, b []float32) { c.rowScalar(x, y, b) }
 

@@ -107,6 +107,7 @@ func (d *decoder) frame(h *frameHeader, sections []*bitReader) bool {
 	}
 	if h.kind == frameDC {
 		f.render(saved.store)
+		f.release()
 		d.dc[h.dcLevel-1] = saved
 		return false
 	}
@@ -117,6 +118,7 @@ func (d *decoder) frame(h *frameHeader, sections []*bitReader) bool {
 		if saved != nil {
 			f.render(saved.store)
 		}
+		f.release()
 		return false
 	}
 	var o *writer
@@ -126,6 +128,7 @@ func (d *decoder) frame(h *frameHeader, sections []*bitReader) bool {
 	}
 	if direct := full && show && !keep; direct && saved == nil && f.integers() && o.integers() {
 		f.writeIntegers(o)
+		f.release()
 	} else {
 		if !direct {
 			out = newCanvas(w, ht, colors+len(m.Extra))
@@ -153,6 +156,7 @@ func (d *decoder) frame(h *frameHeader, sections []*bitReader) bool {
 				out.store(y, rows)
 			}
 		})
+		f.release()
 		if !direct {
 			if !full {
 				out = d.compose(h, out)

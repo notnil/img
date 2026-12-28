@@ -3,6 +3,7 @@ package jxl
 import (
 	"math"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -18,11 +19,17 @@ type plane struct {
 
 func newPlane(w, h int) plane {
 	stride := (w + 2*pad + 7) &^ 7
-	p := plane{w: w, h: h, stride: stride, all: make([]float32, stride*h+pad)}
+	p := plane{w: w, h: h, stride: stride, all: mem.Float32.Zeroed(stride*h + pad)}
 	if h > 0 {
 		p.pix = p.all[pad:]
 	}
 	return p
+}
+
+// release recycles the memory of a plane that nothing refers to any more.
+func (p *plane) release() {
+	mem.Float32.Put(p.all)
+	*p = plane{}
 }
 
 func (p *plane) row(y int) []float32 { return p.pix[y*p.stride:][:p.w] }
@@ -67,6 +74,7 @@ type stage struct {
 	from  *stage
 	next  int
 	ring  []float32
+	extra []float32 // memory that make uses
 	size  int
 	// direct is set when the rows exist already.
 	direct []plane
@@ -78,7 +86,7 @@ type stage struct {
 
 func newStage(from *stage, w, h, n, reach int) *stage {
 	s := &stage{w: w, h: h, n: n, reach: reach, from: from, size: w + 2*pad, scale: 1}
-	s.ring = make([]float32, s.size*n*ringSize)
+	s.ring = mem.Float32.Get(s.size * n * ringSize)
 	s.out = make([][]float32, n)
 	return s
 }
@@ -88,6 +96,15 @@ func (s *stage) start(y int) {
 	s.next = max(y, 0)
 	if s.from != nil {
 		s.from.start(s.next/s.scale - s.reach)
+	}
+}
+
+// release recycles the rows of a stage and those before it.
+func (s *stage) release() {
+	for ; s != nil; s = s.from {
+		mem.Float32.Put(s.ring)
+		mem.Float32.Put(s.extra)
+		s.ring, s.extra = nil, nil
 	}
 }
 
@@ -130,98 +147,6 @@ func smoothRowScalar(o, t, m, b []float32, w int, k0, k1, k2 float32) {
 	o, t, m, b = o[pad:][:w], t[pad-1:][:w+2], m[pad-1:][:w+2], b[pad-1:][:w+2]
 	for x := range o {
 		o[x] = m[x+1]*k0 + (t[x+1]+m[x]+m[x+2]+b[x+1])*k1 + (t[x]+t[x+2]+b[x]+b[x+2])*k2
-	}
-}
-
-// An edgeFilter averages each pixel with neighbours whose surroundings look
-// the same.
-type edgeFilter struct {
-	sigma   []float32 // negative inverse for each block
-	stride  int
-	scales  []float32
-	border  float32 // factor for the edges of blocks
-	offsets [][2]int
-	// around are the pixels whose differences count.
-	around [][2]int
-}
-
-var (
-	cross    = [][2]int{{0, 0}, {-1, 0}, {0, -1}, {1, 0}, {0, 1}}
-	center   = [][2]int{{0, 0}}
-	nearby   = [][2]int{{0, -1}, {-1, 0}, {1, 0}, {0, 1}}
-	farther  = [][2]int{{0, -2}, {-1, -1}, {0, -1}, {1, -1}, {-2, 0}, {-1, 0}, {1, 0}, {2, 0}, {-1, 1}, {0, 1}, {1, 1}, {0, 2}}
-	minSigma = float32(-3.90524291751269967465540850526868)
-)
-
-const sigmaUnit = -1.1715728752538099024
-
-func (e edgeFilter) stage(from *stage, strength float32) *stage {
-	reach := 0
-	for _, o := range e.offsets {
-		for _, a := range e.around {
-			reach = max(reach, o[1]+a[1])
-		}
-	}
-	s := newStage(from, from.w, from.h, from.n, reach)
-	s.make = func(y int, out [][]float32) {
-		var rows [3][7][]float32
-		for c := range out {
-			for i := range 7 {
-				if d := i - 3; d >= -reach && d <= reach {
-					rows[c][i] = from.row(c, y+d)
-				}
-			}
-		}
-		var mul lanes
-		for x := range mul {
-			mul[x] = strength * 1.65
-			if x == 0 || x == 7 || y&7 == 0 || y&7 == 7 {
-				mul[x] *= e.border
-			}
-		}
-		sigma := e.sigma[y>>3*e.stride:][:e.stride]
-		for x := 0; x < s.w; x += 8 {
-			at := pad + x
-			if k := sigma[x>>3]; k < minSigma {
-				for c, o := range out {
-					*rows8(o, at) = *rows8(rows[c][3], at)
-				}
-			} else {
-				e.eight(out, &rows, at, k, &mul)
-			}
-		}
-	}
-	return s
-}
-
-func (e *edgeFilter) eightScalar(out [][]float32, rows *[3][7][]float32, at int, sigma float32, mul *lanes) {
-	for x := range 8 {
-		at := at + x
-		k := sigma * mul[x]
-		total := float32(1)
-		var sum [3]float32
-		for c := range out {
-			sum[c] = rows[c][3][at]
-		}
-		for _, o := range e.offsets {
-			d := float32(0)
-			for c := range out {
-				p := float32(0)
-				for _, a := range e.around {
-					p += abs(rows[c][3+a[1]][at+a[0]] - rows[c][3+a[1]+o[1]][at+a[0]+o[0]])
-				}
-				d += p * e.scales[c]
-			}
-			if w := d*k + 1; w > 0 {
-				total += w
-				for c := range out {
-					sum[c] += w * rows[c][3+o[1]][at+o[0]]
-				}
-			}
-		}
-		for c := range out {
-			out[c][at] = sum[c] / total
-		}
 	}
 }
 

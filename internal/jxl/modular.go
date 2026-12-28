@@ -3,6 +3,7 @@ package jxl
 import (
 	"math/bits"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -16,7 +17,13 @@ type channel struct {
 }
 
 func newChannel(w, h, hs, vs int) *channel {
-	return &channel{w: w, h: h, hs: hs, vs: vs, stride: w, pix: make([]int32, w*h)}
+	return &channel{w: w, h: h, hs: hs, vs: vs, stride: w, pix: mem.Int32.Zeroed(w * h)}
+}
+
+// release recycles the pixels of a channel that has them for itself.
+func (c *channel) release() {
+	mem.Int32.Put(c.pix)
+	c.pix = nil
 }
 
 func (c *channel) row(y int) []int32 { return c.pix[y*c.stride:][:c.w:c.w] }
@@ -375,7 +382,7 @@ func (m *modular) prepareSqueeze(s squeeze) {
 func (m *modular) allocate() {
 	for _, c := range m.channels {
 		if c.pix == nil {
-			c.pix = make([]int32, c.w*c.h)
+			c.pix = mem.Int32.Zeroed(c.w * c.h)
 		}
 	}
 }
@@ -1143,6 +1150,8 @@ func (m *modular) undoSqueeze(s squeeze) {
 		} else {
 			m.channels[s.begin+i] = m.joinRows(c, rest)
 		}
+		c.release()
+		rest.release()
 	}
 	m.channels = append(m.channels[:at], m.channels[at+s.n:]...)
 }

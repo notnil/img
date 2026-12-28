@@ -98,7 +98,7 @@ func All(w, h int) map[string]image.Image {
 }
 
 // Equal reports the first pixel at which a and b differ by more than tol in
-// 16-bit colour, ignoring the position of the bounds.
+// 16-bit color, ignoring the position of the bounds.
 func Equal(a, b image.Image, tol int) error {
 	ra, rb := a.Bounds(), b.Bounds()
 	if ra.Dx() != rb.Dx() || ra.Dy() != rb.Dy() {

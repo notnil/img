@@ -1,60 +1,23 @@
 package webp
 
 import (
-	"bytes"
-	"os"
+	"image"
+	"io"
 	"testing"
+
+	"github.com/notnil/img/internal/testimg"
 )
 
-func BenchmarkDecode(b *testing.B) {
-	data, err := os.ReadFile(os.Getenv("IMG_BENCH_FILE"))
-	if err != nil {
-		b.Skip("IMG_BENCH_FILE is not set")
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		if _, err := DecodeBytes(data); err != nil {
-			b.Fatal(err)
-		}
-	}
+func encodeDefault(w io.Writer, m image.Image) error { return Encode(w, m, nil) }
+
+func BenchmarkDecode(b *testing.B) { testimg.BenchDecode(b, encodeDefault, DecodeBytes) }
+
+func BenchmarkEncode(b *testing.B) { testimg.BenchEncode(b, encodeDefault) }
+
+func encodeLossless(w io.Writer, m image.Image) error {
+	return Encode(w, m, &Options{Lossless: true})
 }
 
-func BenchmarkEncodeLossless(b *testing.B) {
-	data, err := os.ReadFile(os.Getenv("IMG_BENCH_FILE"))
-	if err != nil {
-		b.Skip("IMG_BENCH_FILE is not set")
-	}
-	m, err := DecodeBytes(data)
-	if err != nil {
-		b.Fatal(err)
-	}
-	var buf bytes.Buffer
-	b.ReportAllocs()
-	for b.Loop() {
-		buf.Reset()
-		if err := Encode(&buf, m, &Options{Lossless: true}); err != nil {
-			b.Fatal(err)
-		}
-	}
-	b.ReportMetric(float64(buf.Len()), "size")
-}
+func BenchmarkDecodeLossless(b *testing.B) { testimg.BenchDecode(b, encodeLossless, DecodeBytes) }
 
-func BenchmarkEncodeLossy(b *testing.B) {
-	data, err := os.ReadFile(os.Getenv("IMG_BENCH_FILE"))
-	if err != nil {
-		b.Skip("IMG_BENCH_FILE is not set")
-	}
-	m, err := DecodeBytes(data)
-	if err != nil {
-		b.Fatal(err)
-	}
-	var buf bytes.Buffer
-	b.ReportAllocs()
-	for b.Loop() {
-		buf.Reset()
-		if err := Encode(&buf, m, nil); err != nil {
-			b.Fatal(err)
-		}
-	}
-	b.ReportMetric(float64(buf.Len()), "size")
-}
+func BenchmarkEncodeLossless(b *testing.B) { testimg.BenchEncode(b, encodeLossless) }

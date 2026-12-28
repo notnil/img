@@ -52,7 +52,23 @@ func (it *Item) Colour() (c Colour) {
 // Decode decodes an item with everything that applies to it: tiles, colour
 // description, cropping, rotation and mirroring.
 func (f *File) Decode(it *Item, dec Decoder, workers int) (*yuv.Frame, error) {
-	m, err := f.decode(it, dec, workers)
+	return f.derive(it, dec, workers, 0)
+}
+
+// maxDerived bounds how many items may be derived from one another in a row.
+const maxDerived = 8
+
+func (f *File) derive(it *Item, dec Decoder, workers, depth int) (m *yuv.Frame, err error) {
+	if it.Type == "iden" {
+		// The same picture as another item, with transformations of its own.
+		src := f.Source(it)
+		if src == nil || depth == maxDerived {
+			return nil, ErrInvalid
+		}
+		m, err = f.derive(src, dec, workers, depth+1)
+	} else {
+		m, err = f.decode(it, dec, workers)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +105,14 @@ func (f *File) Decode(it *Item, dec Decoder, workers int) (*yuv.Frame, error) {
 var knownProps = map[string]bool{
 	"ispe": true, "pixi": true, "colr": true, "pasp": true, "auxC": true, "av1C": true, "hvcC": true,
 	"a1op": true, "lsel": true, "a1lx": true, "clli": true, "mdcv": true, "amve": true, "cclv": true,
+}
+
+// Source returns the first item that a derived item is made of, or nil.
+func (f *File) Source(it *Item) *Item {
+	if ids := it.Refs["dimg"]; len(ids) > 0 {
+		return f.Items[ids[0]]
+	}
+	return nil
 }
 
 // OrientedSize returns the size of an item after cropping and rotation.

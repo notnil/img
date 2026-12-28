@@ -53,7 +53,7 @@ func parse(data []byte) (*bmff.File, *bmff.Item, error) {
 		return nil, nil, err
 	}
 	it := f.Items[f.Primary]
-	if it.Type != "av01" && it.Type != "grid" {
+	if it.Type != "av01" && it.Type != "grid" && it.Type != "iden" {
 		return nil, nil, errFormat
 	}
 	return f, it, nil
@@ -121,12 +121,13 @@ func DecodeConfig(r io.Reader) (image.Config, error) {
 	}
 	w, h, ok := it.OrientedSize()
 	first := it
-	for first.Type == "grid" {
-		ids := first.Refs["dimg"]
-		if len(ids) == 0 || f.Items[ids[0]] == nil || f.Items[ids[0]].Type == "grid" {
+	for range 10 {
+		if first.Type != "grid" && first.Type != "iden" {
+			break
+		}
+		if first = f.Source(first); first == nil {
 			return image.Config{}, bmff.ErrInvalid
 		}
-		first = f.Items[ids[0]]
 	}
 	b, err := f.Data(first)
 	if err != nil {

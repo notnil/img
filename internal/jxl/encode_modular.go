@@ -2,9 +2,7 @@ package jxl
 
 import (
 	"cmp"
-	"os"
 	"slices"
-	"strconv"
 
 	"github.com/notnil/img/internal/par"
 )

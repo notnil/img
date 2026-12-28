@@ -92,5 +92,14 @@ func TestKernels(t *testing.T) {
 		saoEdges(p[:w], s[100:], s, s[200:], &five, maxv)
 		saoEdgesScalar(q[:w], s[100:], s, s[200:], &five, maxv)
 		same("saoEdges", p, q)
+		if depth <= 10 {
+			var x, y [5]tally
+			saoTally(&x, s[300:300+w], s[100:], s, s[200:])
+			saoTallyScalar(&y, s[300:300+w], s[100:], s, s[200:])
+			x[2], y[2] = tally{}, tally{} // of no use
+			if x != y {
+				t.Fatalf("saoTally: %v, want %v", x, y)
+			}
+		}
 	}
 }

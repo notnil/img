@@ -68,3 +68,21 @@ func BenchmarkForward(b *testing.B) {
 		})
 	}
 }
+
+func TestSine(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for lg := 2; lg <= 4; lg++ {
+		var x Lanes
+		for i := range x {
+			for l := range x[i] {
+				x[i][l] = float32(rng.IntN(511) - 255)
+			}
+		}
+		y := x
+		Sine(&x, lg, 8)
+		sineScalar(&y, lg, 8)
+		if x != y {
+			t.Errorf("size %d: differs from scalar", 1<<lg)
+		}
+	}
+}

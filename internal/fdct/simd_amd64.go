@@ -80,3 +80,23 @@ func Turn(out, in *[8][8]float32) {
 	put(7, b3.ConcatPermute128Scalars(1, 3, b7))
 	archsimd.ClearAVXUpperBits()
 }
+
+// Sine applies the sine transform of size 1<<lg, for lg from 2 to 4, to the
+// first n lanes. Its bases start near zero and grow.
+func Sine(v *Lanes, lg, n int) {
+	if !hasAVX2 {
+		sineScalar(v, lg, n)
+		return
+	}
+	size := 1 << lg
+	in := *v
+	for k := range size {
+		row := &sines[lg-2][k]
+		var sum archsimd.Float32x8
+		for i := range size {
+			sum = sum.Add(archsimd.LoadFloat32x8Array(&in[i&63]).Mul(archsimd.BroadcastFloat32x8(row[i&15])))
+		}
+		sum.StoreArray(&v[k&63])
+	}
+	archsimd.ClearAVXUpperBits()
+}

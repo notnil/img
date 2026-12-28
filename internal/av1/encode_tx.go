@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/bits"
 
+	"github.com/notnil/img/internal/diff"
 	"github.com/notnil/img/internal/fdct"
 )
 
@@ -13,39 +14,6 @@ type fwdScratch struct {
 	cols [8]fdct.Lanes
 	rows [4]fdct.Lanes
 	co   [nTxTypes][32*32 + 8]float32 // orthonormal coefficients by position
-}
-
-// sines holds the bases of the asymmetric sine transforms of 4, 8 and 16
-// values, by coefficient and then position.
-var sines = func() (t [3][16][16]float32) {
-	for k := range 4 {
-		for n := range 4 {
-			t[0][k][n] = float32(2.0 / 3 * math.Sin(math.Pi*float64((n+1)*(2*k+1))/9))
-		}
-	}
-	for i, size := range []int{8, 16} {
-		for k := range size {
-			for n := range size {
-				t[1+i][k][n] = float32(math.Sqrt(2/float64(size)) * math.Sin(math.Pi*float64((2*n+1)*(2*k+1))/float64(4*size)))
-			}
-		}
-	}
-	return
-}()
-
-func sineScalar(v *fdct.Lanes, lg, n int) {
-	size := 1 << lg
-	in := *v
-	for k := range size {
-		row := &sines[lg-2][k]
-		for l := range n {
-			sum := float32(0)
-			for i := range size {
-				sum += float32(in[i][l] * row[i])
-			}
-			v[k][l] = sum
-		}
-	}
 }
 
 // forward transforms the residual into s.co[typ]. For a side of 64 only the lower
@@ -62,7 +30,7 @@ func (s *fwdScratch) forward(tx, typ int) {
 		case kindDCT:
 			fdct.Forward(c, lh, min(w, 8))
 		case kindADST:
-			sine(c, lh, min(w, 8))
+			fdct.Sine(c, lh, min(w, 8))
 		}
 		for y := 0; y < min(h, 32); y += 8 {
 			fdct.Turn((*[8][8]float32)(s.rows[y>>3][x:]), (*[8][8]float32)(c[y:]))
@@ -76,89 +44,10 @@ func (s *fwdScratch) forward(tx, typ int) {
 		case kindDCT:
 			fdct.Forward(r, lw, min(h, 8))
 		case kindADST:
-			sine(r, lw, min(h, 8))
+			fdct.Sine(r, lw, min(h, 8))
 		}
 		for x := range min(w, 32) {
 			*(*[8]float32)(co[x<<sh+y:]) = r[x]
-		}
-	}
-}
-
-// loadResidual takes source minus prediction and returns its energy.
-func loadResidualScalar(res *[8]fdct.Lanes, src, pred []uint16, st, w, h int) int64 {
-	sum := int64(0)
-	for y := range h {
-		a, b := src[y*st:][:w], pred[y*st:][:w]
-		for x, v := range a {
-			d := int32(v) - int32(b[x])
-			res[x>>3&7][y&63][x&7] = float32(d)
-			sum += int64(d) * int64(d)
-		}
-	}
-	return sum
-}
-
-// absSumScalar sums magnitudes in eight interleaved parts, like the vector
-// version, as the order matters in floating point.
-func absSumScalar(v []float32) float32 {
-	var t [8]float32
-	for ; len(v) >= 8; v = v[8:] {
-		for i, x := range v[:8] {
-			t[i] += max(x, -x)
-		}
-	}
-	return foldSum(&t)
-}
-
-func foldSum(t *[8]float32) float32 {
-	return (t[0] + t[1]) + (t[2] + t[3]) + ((t[4] + t[5]) + (t[6] + t[7]))
-}
-
-// levelsScalar divides magnitudes by a step and rounds.
-func levelsScalar(out []int32, co []float32, inv float32) {
-	for i, x := range co {
-		out[i] = int32(float32(max(x, -x)*inv) + 0.5)
-	}
-}
-
-// satdScalar sums the magnitudes of the Hadamard transform of source minus
-// prediction, in blocks of eight, or of four if a side is shorter. The result
-// is on the scale of an orthonormal transform.
-func satdScalar(src, pred []uint16, st, w, h int) int32 {
-	n := 8
-	if min(w, h) == 4 {
-		n = 4
-	}
-	sum := int32(0)
-	var t [64]int32
-	for y := 0; y < h; y += n {
-		for x := 0; x < w; x += n {
-			for j := range n {
-				o := (y+j)*st + x
-				a, b := src[o:][:n], pred[o:][:n]
-				for i, v := range a {
-					t[j*n+i] = int32(v) - int32(b[i])
-				}
-				hadamard(t[j*n:], n, 1)
-			}
-			for i := range n {
-				hadamard(t[i:], n, n)
-			}
-			for _, v := range t[:n*n] {
-				sum += max(v, -v)
-			}
-		}
-	}
-	return sum / int32(n)
-}
-
-func hadamard(t []int32, n, st int) {
-	for h := 1; h < n; h *= 2 {
-		for i := 0; i < n; i += 2 * h {
-			for j := i; j < i+h; j++ {
-				a, b := t[j*st], t[(j+h)*st]
-				t[j*st], t[(j+h)*st] = a+b, a-b
-			}
 		}
 	}
 }
@@ -205,7 +94,7 @@ func (w *quantScratch) quantize(co []float32, q *quantizer, c *costs, tx, ch, sk
 	clear(lv[:span])
 	co = co[:len(scan)]
 	near := w.near[:len(scan)]
-	levelsOf(near, co, q.invAC)
+	diff.Levels(near, co, q.invAC)
 	near[0] = int32(float32(max(co[0], -co[0])*q.invDC) + 0.5)
 	eob := len(scan) - 1
 	for ; eob >= 0; eob-- {

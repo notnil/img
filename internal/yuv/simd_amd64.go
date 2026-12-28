@@ -59,19 +59,19 @@ func (c *converter) row8(dst []uint8, y, u, v []uint16) int {
 	rnd := archsimd.BroadcastInt32x8(c.rnd)
 	zero, top := archsimd.Int16x16{}, archsimd.BroadcastInt16x16(255)
 	alpha := archsimd.BroadcastInt16x16(-256)
-	sh := uint64(c.shift)
+	sh := archsimd.BroadcastUint32x8(uint32(c.shift))
 	i := 0
 	for ; i+16 <= len(y) && i+16 <= len(u) && i+16 <= len(v); i += 16 {
 		l, cb, cr := load16(y[i:]).Sub(offY), load16(u[i:]).Sub(offC), load16(v[i:]).Sub(offC)
 		lr0, lr1 := l.InterleaveLoGrouped(cr), l.InterleaveHiGrouped(cr)
 		lb0, lb1 := l.InterleaveLoGrouped(cb), l.InterleaveHiGrouped(cb)
 		c0, c1 := cb.InterleaveLoGrouped(cr), cb.InterleaveHiGrouped(cr)
-		r := lr0.DotProductPairs(kr).Add(rnd).ShiftAllRight(sh).
-			SaturateToInt16ConcatGrouped(lr1.DotProductPairs(kr).Add(rnd).ShiftAllRight(sh)).Max(zero).Min(top)
-		b := lb0.DotProductPairs(kb).Add(rnd).ShiftAllRight(sh).
-			SaturateToInt16ConcatGrouped(lb1.DotProductPairs(kb).Add(rnd).ShiftAllRight(sh)).Max(zero).Min(top)
-		g := lr0.DotProductPairs(ky).Add(c0.DotProductPairs(kg)).Add(rnd).ShiftAllRight(sh).
-			SaturateToInt16ConcatGrouped(lr1.DotProductPairs(ky).Add(c1.DotProductPairs(kg)).Add(rnd).ShiftAllRight(sh)).Max(zero).Min(top)
+		r := lr0.DotProductPairs(kr).Add(rnd).ShiftRight(sh).
+			SaturateToInt16ConcatGrouped(lr1.DotProductPairs(kr).Add(rnd).ShiftRight(sh)).Max(zero).Min(top)
+		b := lb0.DotProductPairs(kb).Add(rnd).ShiftRight(sh).
+			SaturateToInt16ConcatGrouped(lb1.DotProductPairs(kb).Add(rnd).ShiftRight(sh)).Max(zero).Min(top)
+		g := lr0.DotProductPairs(ky).Add(c0.DotProductPairs(kg)).Add(rnd).ShiftRight(sh).
+			SaturateToInt16ConcatGrouped(lr1.DotProductPairs(ky).Add(c1.DotProductPairs(kg)).Add(rnd).ShiftRight(sh)).Max(zero).Min(top)
 		rg, ba := r.Or(g.ShiftAllLeft(8)), b.Or(alpha)
 		p0, p1 := rg.InterleaveLoGrouped(ba), rg.InterleaveHiGrouped(ba)
 		out := dst[4*i:][:64]

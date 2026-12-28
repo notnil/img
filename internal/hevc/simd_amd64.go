@@ -80,7 +80,7 @@ func inverseLanes(dst []int32, ds int, src []int32, ss, lg, last, shift int) {
 		v.StoreArray(&e[0])
 		w.StoreArray(&e[1])
 	}
-	r, sh := archsimd.BroadcastInt32x8(1<<(shift-1)), uint64(shift&31)
+	r, sh := archsimd.BroadcastInt32x8(1<<(shift-1)), archsimd.BroadcastUint32x8(uint32(shift))
 	lo, hi := archsimd.BroadcastInt32x8(-32768), archsimd.BroadcastInt32x8(32767)
 	for s := range min(lg-1, 4) {
 		size := 4 << s
@@ -135,8 +135,8 @@ func inverseLanes(dst []int32, ds int, src []int32, ss, lg, last, shift int) {
 		if size == n {
 			for j := range half {
 				a, b := archsimd.LoadInt32x8Array(&e[j&15]).Add(r), archsimd.LoadInt32x8Array(&o[j&15])
-				a.Add(b).ShiftAllRight(sh).Max(lo).Min(hi).StoreArray((*[8]int32)(dst[j*ds:]))
-				a.Sub(b).ShiftAllRight(sh).Max(lo).Min(hi).StoreArray((*[8]int32)(dst[(n-1-j)*ds:]))
+				a.Add(b).ShiftRight(sh).Max(lo).Min(hi).StoreArray((*[8]int32)(dst[j*ds:]))
+				a.Sub(b).ShiftRight(sh).Max(lo).Min(hi).StoreArray((*[8]int32)(dst[(n-1-j)*ds:]))
 			}
 			break
 		}
@@ -243,6 +243,8 @@ func planar(dst []uint16, stride int, top, left *[80]uint16, lg, depth int) {
 	n := 1 << lg
 	tr, bl := archsimd.BroadcastUint16x16(top[n+1]), archsimd.BroadcastUint16x16(left[n+1])
 	size := archsimd.BroadcastUint16x16(uint16(n))
+	// Shift with a multiplication, as shifts by a variable count are slow.
+	shift := archsimd.BroadcastUint16x16(1 << (15 - lg))
 	for x := 0; x < n; x += 16 {
 		k := load16(ramp[x:])
 		w := size.Sub(k) // weight of the left column
@@ -252,7 +254,7 @@ func planar(dst []uint16, stride int, top, left *[80]uint16, lg, depth int) {
 		step := bl.Sub(t)
 		for y := range n {
 			sum = sum.Add(step)
-			v := sum.Add(w.Mul(archsimd.BroadcastUint16x16(left[1+y]))).ShiftAllRight(uint64(lg+1) & 15)
+			v := sum.Add(w.Mul(archsimd.BroadcastUint16x16(left[1+y]))).MulHigh(shift)
 			store(dst[y*stride+x:], v, n)
 		}
 	}
@@ -330,9 +332,10 @@ func saoBands(dst, src []uint16, offset *[4]int16, first, depth int) {
 		four := archsimd.BroadcastInt16x16(4)
 		mul, one := archsimd.BroadcastInt16x16(0x202), archsimd.BroadcastInt16x16(0x100)
 		zero, top := archsimd.Int16x16{}, archsimd.BroadcastInt16x16(1<<depth-1)
+		shift := archsimd.BroadcastUint16x16(1 << (21 - depth))
 		for ; x+16 <= len(dst); x += 16 {
 			v := load16(src[x:])
-			k := v.ShiftAllRight(uint64(depth-5) & 15).BitsToInt16().Sub(start).And(mask)
+			k := v.MulHigh(shift).BitsToInt16().Sub(start).And(mask)
 			d := tab.PermuteOrZeroGrouped(k.Mul(mul).Add(one).AsInt8x32()).AsInt16x16()
 			d = d.Masked(k.Less(four))
 			v.BitsToInt16().Add(d).Max(zero).Min(top).ToBits().StoreArray((*[16]uint16)(dst[x:]))
@@ -369,4 +372,38 @@ func saoEdges(dst, src, a, b []uint16, offsets *[5]int16, maxv int32) {
 	if x < len(dst) {
 		saoEdgesScalar(dst[x:], src[x:], a[x:], b[x:], offsets, maxv)
 	}
+}
+
+func saoTally(t *[5]tally, src, pix, a, b []uint16) {
+	n := len(src) &^ 15
+	if !hasAVX2 || n == 0 {
+		saoTallyScalar(t, src, pix, a, b)
+		return
+	}
+	ones := archsimd.BroadcastInt16x16(1)
+	var count, sum [4]archsimd.Int32x8
+	for i := 0; i < n; i += 16 {
+		v := load16(pix[i:]).BitsToInt16()
+		p, q := load16(a[i:]).BitsToInt16(), load16(b[i:]).BitsToInt16()
+		k := p.Greater(v).ToInt16x16().Sub(v.Greater(p).ToInt16x16())
+		k = k.Add(q.Greater(v).ToInt16x16()).Sub(v.Greater(q).ToInt16x16())
+		d := load16(src[i:]).BitsToInt16().Sub(v)
+		for c, shape := range [4]int16{-2, -1, 1, 2} {
+			m := k.Equal(archsimd.BroadcastInt16x16(shape)).ToInt16x16()
+			count[c] = count[c].Sub(m.DotProductPairs(ones))
+			sum[c] = sum[c].Add(d.And(m).DotProductPairs(ones))
+		}
+	}
+	for c := range count {
+		var x, y [8]int32
+		count[c].StoreArray(&x)
+		sum[c].StoreArray(&y)
+		k := &t[c+c>>1]
+		for i := range x {
+			k.n += x[i]
+			k.sum += y[i]
+		}
+	}
+	archsimd.ClearAVXUpperBits()
+	saoTallyScalar(t, src[n:], pix[n:], a[n:], b[n:])
 }

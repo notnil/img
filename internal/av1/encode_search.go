@@ -3,6 +3,8 @@ package av1
 import (
 	"math"
 	"slices"
+
+	"github.com/notnil/img/internal/diff"
 )
 
 // cell is what the search remembers of four by four samples: the choices that
@@ -341,7 +343,7 @@ func (s *search) code(t *trial, b *block, p, mode, angle, tx int, types []uint8,
 				s.setCoef(tx, p, v.x+x, v.y+y, coefContext(t.levels[len(t.levels)-int(t.blocks[len(t.blocks)-1].eob)-1:]))
 				continue
 			}
-			energy := float32(loadResidual(&s.fwd.res, src.Pix[o:], pl.Pix[o:], pl.Stride, w, h))
+			energy := float32(diff.Residual(&s.fwd.res, src.Pix[o:], src.Stride, pl.Pix[o:], pl.Stride, w, h))
 			at := len(t.levels)
 			best := encTx{eob: -1}
 			cost := float32(math.Inf(1))
@@ -351,7 +353,7 @@ func (s *search) code(t *trial, b *block, p, mode, angle, tx int, types []uint8,
 				// Compact spectra have small sums. Price only those.
 				for _, typ := range types {
 					s.fwd.forward(tx, int(typ))
-					norms[typ] = absSum(s.fwd.co[typ][:w*h])
+					norms[typ] = diff.Sum(s.fwd.co[typ][:w*h])
 					least = min(least, norms[typ])
 				}
 			}
@@ -458,7 +460,7 @@ func (s *search) leaf(bs, x, y int, edges uint8) float32 {
 	}
 	rank := func(mode, angle int) {
 		s.predictTx(&v, 0, big, mode, angle, 0, 0)
-		j := float32(satd(src.Pix[at:], pl.Pix[at:], pl.Stride, bw4*4, bh4*4)) + price(mode, angle)*s.e.invRoot
+		j := float32(diff.SATD(src.Pix[at:], src.Stride, pl.Pix[at:], pl.Stride, bw4*4, bh4*4)) + price(mode, angle)*s.e.invRoot
 		s.cand = append(s.cand, candidate{j, uint8(mode), int8(angle)})
 	}
 	s.cand = s.cand[:0]
@@ -653,7 +655,7 @@ func (s *search) chroma(b *block, above, left *cell) *trial {
 		j := price(mode, angle) * s.e.invRoot
 		for p := 1; p < 3; p++ {
 			s.predictAll(&v, p, tx, mode, angle)
-			j += float32(satd(s.e.src[p].Pix[at:], d.pl[p].Pix[at:], st, cw4*4, ch4*4))
+			j += float32(diff.SATD(s.e.src[p].Pix[at:], st, d.pl[p].Pix[at:], st, cw4*4, ch4*4))
 		}
 		s.cand = append(s.cand, candidate{j, uint8(mode), int8(angle)})
 	}

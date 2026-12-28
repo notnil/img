@@ -1,6 +1,6 @@
 //go:build goexperiment.simd && amd64 && !nosimd
 
-package av1
+package diff
 
 import (
 	"simd/archsimd"
@@ -8,35 +8,34 @@ import (
 	"github.com/notnil/img/internal/fdct"
 )
 
-func sine(v *fdct.Lanes, lg, n int) {
-	if !hasAVX2 {
-		sineScalar(v, lg, n)
-		return
-	}
-	size := 1 << lg
-	in := *v
-	for k := range size {
-		row := &sines[lg-2][k]
-		var sum archsimd.Float32x8
-		for i := range size {
-			sum = sum.Add(archsimd.LoadFloat32x8Array(&in[i&63]).Mul(archsimd.BroadcastFloat32x8(row[i&15])))
-		}
-		sum.StoreArray(&v[k&63])
-	}
-	archsimd.ClearAVXUpperBits()
+var hasAVX2 = archsimd.X86.AVX2()
+
+type (
+	i16 = archsimd.Int16x16
+	i32 = archsimd.Int32x8
+)
+
+// joinLanes puts the quadwords of two packed vectors back in order.
+var joinLanes = [8]uint32{0, 1, 4, 5, 2, 3, 6, 7}
+
+func load16(p []uint16) i16 { return archsimd.LoadUint16x16Array((*[16]uint16)(p)).BitsToInt16() }
+
+func load8(p []uint16) i32 {
+	return archsimd.LoadUint16x8Array((*[8]uint16)(p)).ExtendToUint32().BitsToInt32()
 }
 
-func loadResidual(res *[8]fdct.Lanes, src, pred []uint16, st, w, h int) int64 {
+// Residual loads source minus prediction into columns, eight at a time, and
+// returns its energy.
+func Residual(res *[8]fdct.Lanes, src []uint16, ss int, pred []uint16, sp, w, h int) int64 {
 	if !hasAVX2 || w < 8 {
-		return loadResidualScalar(res, src, pred, st, w, h)
+		return residualScalar(res, src, ss, pred, sp, w, h)
 	}
 	total := int64(0)
 	for x := 0; x < w; x += 8 {
 		r := &res[x>>3&7]
 		var sum i32
 		for y := range h {
-			o := y*st + x
-			d := load8(src[o:]).Sub(load8(pred[o:]))
+			d := load8(src[y*ss+x:]).Sub(load8(pred[y*sp+x:]))
 			d.ConvertToFloat32().StoreArray(&r[y&63])
 			sum = sum.Add(d.Mul(d))
 		}
@@ -50,19 +49,22 @@ func loadResidual(res *[8]fdct.Lanes, src, pred []uint16, st, w, h int) int64 {
 	return total
 }
 
-func satd(src, pred []uint16, st, w, h int) int32 {
+// SATD sums the magnitudes of the Hadamard transform of source minus
+// prediction, on the scale of an orthonormal transform. The samples have up to
+// ten bits.
+func SATD(src []uint16, ss int, pred []uint16, sp, w, h int) int32 {
 	if !hasAVX2 || min(w, h) < 8 {
-		return satdScalar(src, pred, st, w, h)
+		return satdScalar(src, ss, pred, sp, w, h)
 	}
 	sum := i32{}
 	ones := archsimd.BroadcastInt16x16(1)
 	for y := 0; y < h; y += 8 {
 		for x := 0; x < w; x += 16 {
-			p, q := src[y*st+x:], pred[y*st+x:]
-			p, q = p[:7*st+min(w, 16)], q[:7*st+min(w, 16)]
+			p, q := src[y*ss+x:], pred[y*sp+x:]
+			p, q = p[:7*ss+min(w, 16)], q[:7*sp+min(w, 16)]
 			var t0, t1, t2, t3, t4, t5, t6, t7 i16
 			if w == 8 {
-				at := func(i int) i16 { return load8(p[i*st:]).Sub(load8(q[i*st:])).AsInt16x16() }
+				at := func(i int) i16 { return load8(p[i*ss:]).Sub(load8(q[i*sp:])).AsInt16x16() }
 				// Pack two rows into one vector, then repeat each, so that the
 				// halves do the same work.
 				join := archsimd.LoadUint32x8Array(&joinLanes)
@@ -75,7 +77,7 @@ func satd(src, pred []uint16, st, w, h int) int32 {
 				t4, t5 = two(4, 5)
 				t6, t7 = two(6, 7)
 			} else {
-				at := func(i int) i16 { return load16(p[i*st:]).Sub(load16(q[i*st:])) }
+				at := func(i int) i16 { return load16(p[i*ss:]).Sub(load16(q[i*sp:])) }
 				t0, t1, t2, t3, t4, t5, t6, t7 = at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7)
 			}
 			a0, a1, a2, a3 := t0.Add(t4), t1.Add(t5), t2.Add(t6), t3.Add(t7)
@@ -116,9 +118,10 @@ func satd(src, pred []uint16, st, w, h int) int32 {
 	return n / 4
 }
 
-func absSum(v []float32) float32 {
+// Sum adds up magnitudes.
+func Sum(v []float32) float32 {
 	if !hasAVX2 {
-		return absSumScalar(v)
+		return sumScalar(v)
 	}
 	var sum archsimd.Float32x8
 	for len(v) >= 8 {
@@ -131,7 +134,8 @@ func absSum(v []float32) float32 {
 	return foldSum(&t)
 }
 
-func levelsOf(out []int32, co []float32, inv float32) {
+// Levels multiplies magnitudes by inv and rounds.
+func Levels(out []int32, co []float32, inv float32) {
 	if !hasAVX2 {
 		levelsScalar(out, co, inv)
 		return
@@ -145,7 +149,8 @@ func levelsOf(out []int32, co []float32, inv float32) {
 	archsimd.ClearAVXUpperBits()
 }
 
-func sse(a, b []uint16, sa, sb, w, h int) int64 {
+// SSE sums squared differences.
+func SSE(a, b []uint16, sa, sb, w, h int) int64 {
 	if !hasAVX2 || w&7 != 0 {
 		return sseScalar(a, b, sa, sb, w, h)
 	}

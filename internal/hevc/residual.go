@@ -179,14 +179,7 @@ func (w *worker) readCoefs(lg, c, mode int) bool {
 		wide = max(15, depth+6)
 	}
 
-	scan := scanDiag
-	if lg == 2 || lg == 3 && (c == 0 || s.arrayType() == 3) {
-		if mode >= 6 && mode <= 14 {
-			scan = scanVer
-		} else if mode >= 22 && mode <= 30 {
-			scan = scanHor
-		}
-	}
+	scan := s.scanFor(lg, c, mode)
 	px, py := w.lastPrefix(ctxLastX, lg, c), w.lastPrefix(ctxLastY, lg, c)
 	lx := w.lastSuffix(px)
 	ly := w.lastSuffix(py)
@@ -236,32 +229,11 @@ func (w *worker) readCoefs(lg, c, mode int) bool {
 			at[0], n = uint8(first), 1
 			k = first - 1
 		}
-		base, dc := sigBase, 0
-		tab := &sigCtxAt[scan][near&3]
-		switch {
-		case flat:
-			base, tab = ctxSig+42+min(c, 1), &noOffsets
-		case lg == 2:
-			tab = &sigCtx4[scan]
-		case c == 0:
-			if i > 0 {
-				base += 3
-			}
-			if lg > 3 {
-				base += 21
-			} else if scan == scanDiag {
-				base += 9
-			} else {
-				base += 15
-			}
-		case lg == 3:
-			base += 9
-		default:
-			base += 12
-		}
+		base, tab := sigContexts(scan, lg, c, i, int(near), flat)
 		n = w.significant(base, tab, k, &at, n)
 		if k >= 0 {
-			if dc = base + int(tab[0]); i == 0 && !flat {
+			dc := base + int(tab[0])
+			if i == 0 && !flat {
 				dc = sigBase
 			}
 			if infer && n == 0 || w.bin(dc) != 0 {
@@ -364,6 +336,18 @@ func (w *worker) readCoefs(lg, c, mode int) bool {
 	return true
 }
 
+// scanFor returns the order of the coefficients of a block.
+func (s *sps) scanFor(lg, c, mode int) int {
+	if lg == 2 || lg == 3 && (c == 0 || s.arrayType() == 3) {
+		if mode >= 6 && mode <= 14 {
+			return scanVer
+		} else if mode >= 22 && mode <= 30 {
+			return scanHor
+		}
+	}
+	return scanDiag
+}
+
 // position finds (x, y) in a scan.
 func position(scan, lg, x, y int) int {
 	return int(scanIndex[scan][lg][y<<3|x])
@@ -393,7 +377,6 @@ func (w *worker) reconstruct(x, y, lg, c, mode int, coded bool, scale int) bool 
 	}
 	dst := pl.Pix[y*pl.Stride+x:]
 	w.predict(dst, pl.Stride, x, y, lg, c, mode, depth)
-	keep := c == 0 && w.pps.crossComponent
 	if !coded {
 		if scale != 0 {
 			res := w.coefs[:n*n]
@@ -406,6 +389,19 @@ func (w *worker) reconstruct(x, y, lg, c, mode int, coded bool, scale int) bool 
 	if !w.readCoefs(lg, c, mode) {
 		return false
 	}
+	w.addCoefs(dst, pl.Stride, lg, c, mode, scale)
+	return true
+}
+
+// addCoefs transforms the block in w.coefs, which it clears, and adds the
+// result to a prediction.
+func (w *worker) addCoefs(dst []uint16, stride, lg, c, mode, scale int) {
+	n := 1 << lg
+	depth := w.depthY
+	if c > 0 {
+		depth = w.depthC
+	}
+	keep := c == 0 && w.pps.crossComponent
 	b := &w.block
 	res := w.coefs[:n*n]
 	straight := w.implicitRdpcm && (mode == modeHor || mode == modeVer)
@@ -438,8 +434,8 @@ func (w *worker) reconstruct(x, y, lg, c, mode int, coded bool, scale int) bool 
 		v = (v*64 + int32(1)<<(sh-1)) >> sh
 		if !keep && scale == 0 {
 			res[0] = 0
-			addFlat(dst, pl.Stride, n, v, 1<<depth-1)
-			return true
+			addFlat(dst, stride, n, v, 1<<depth-1)
+			return
 		}
 		for i := range res {
 			res[i] = v
@@ -455,8 +451,8 @@ func (w *worker) reconstruct(x, y, lg, c, mode int, coded bool, scale int) bool 
 		}
 	default:
 		if !keep && scale == 0 {
-			inverseAdd(dst, pl.Stride, res, lg, b.maxX, b.maxY, 20-depth, 1<<depth-1, &w.inputs)
-			return true
+			inverseAdd(dst, stride, res, lg, b.maxX, b.maxY, 20-depth, 1<<depth-1, &w.inputs)
+			return
 		}
 		inverse(res, lg, b.maxX, b.maxY, 20-depth, &w.inputs)
 	}
@@ -466,9 +462,8 @@ func (w *worker) reconstruct(x, y, lg, c, mode int, coded bool, scale int) bool 
 	if scale != 0 {
 		w.cross(res, scale)
 	}
-	addResidual(dst, pl.Stride, res, n, 1<<depth-1)
+	addResidual(dst, stride, res, n, 1<<depth-1)
 	clear(res)
-	return true
 }
 
 // cross adds a share of the luma residual.

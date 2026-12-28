@@ -31,3 +31,5 @@ func saoBands(dst, src []uint16, offset *[4]int16, first, depth int) {
 func saoEdges(dst, src, a, b []uint16, offsets *[5]int16, maxv int32) {
 	saoEdgesScalar(dst, src, a, b, offsets, maxv)
 }
+
+func saoTally(t *[5]tally, src, pix, a, b []uint16) { saoTallyScalar(t, src, pix, a, b) }

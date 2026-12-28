@@ -275,7 +275,7 @@ func cdefFilter(dst []uint16, st int, tmp *cdefBlock, w, h int, c *cdefParams) {
 	}
 	large := archsimd.BroadcastInt16x16(cdefLarge)
 	pri, sec := archsimd.BroadcastInt16x16(int16(c.pri)).ToBits(), archsimd.BroadcastInt16x16(int16(c.sec)).ToBits()
-	ps, ss := uint64(c.priShift&15), uint64(c.secShift&15)
+	ps, ss := archsimd.BroadcastUint16x16(1<<(15-c.priShift&15)), archsimd.BroadcastUint16x16(1<<(15-c.secShift&15))
 	zero, eight := i16{}, archsimd.BroadcastInt16x16(8)
 	for y := 0; y < h; y += 2 {
 		o := cdefOrigin + y*cdefStride
@@ -321,11 +321,12 @@ func cdefFilter(dst []uint16, st int, tmp *cdefBlock, w, h int, c *cdefParams) {
 	archsimd.ClearAVXUpperBits()
 }
 
-// constrain limits the difference between a neighbour and a sample.
-func constrain(v, px i16, strength archsimd.Uint16x16, shift uint64) i16 {
+// constrain limits the difference between a neighbour and a sample. It shifts by
+// n with a multiplication by 1<<(15-n), as shifts by a variable count are slow.
+func constrain(v, px i16, strength, shift archsimd.Uint16x16) i16 {
 	d := v.Sub(px)
 	a := d.Abs().ToBits()
-	a = a.Min(strength.SubSaturated(a.ShiftAllRight(shift)))
+	a = a.Min(strength.SubSaturated(a.Add(a).MulHigh(shift)))
 	return a.AsInt16x16().MulSign(d)
 }
 
@@ -338,7 +339,7 @@ func wienerH(dst, src []uint16, f *[4]int32, round, limit int32, shift uint8) {
 	if hasAVX2 {
 		k0, k1 := pair(f[0], f[1]), pair(f[2], f[3])
 		rnd, top := archsimd.BroadcastInt32x8(round), archsimd.BroadcastInt16x16(int16(limit))
-		sh := uint64(shift & 7)
+		sh := archsimd.BroadcastUint32x8(uint32(shift))
 		for ; x+16 <= len(dst) && x+22 <= len(src); x += 16 {
 			s06 := load16(src[x:]).Add(load16(src[x+6:]))
 			s15 := load16(src[x+1:]).Add(load16(src[x+5:]))
@@ -346,7 +347,7 @@ func wienerH(dst, src []uint16, f *[4]int32, round, limit int32, shift uint8) {
 			s3 := load16(src[x+3:])
 			a0, a1 := weigh(s06, s15, k0)
 			b0, b1 := weigh(s24, s3, k1)
-			a0, a1 = a0.Add(b0).Add(rnd).ShiftAllRight(sh), a1.Add(b1).Add(rnd).ShiftAllRight(sh)
+			a0, a1 = a0.Add(b0).Add(rnd).ShiftRight(sh), a1.Add(b1).Add(rnd).ShiftRight(sh)
 			store16(dst[x:], a0.SaturateToUint16ConcatGrouped(a1).Min(top.ToBits()).AsInt16x16())
 		}
 		archsimd.ClearAVXUpperBits()
@@ -361,7 +362,7 @@ func wienerV(dst, mid []uint16, f *[4]int32, round, limit int32, shift uint8) {
 	if hasAVX2 {
 		k0, k1, k2, k3 := pair(f[0], f[1]), pair(f[2], f[3]), pair(f[2], f[1]), pair(f[0], 0)
 		rnd, top := archsimd.BroadcastInt32x8(round), archsimd.BroadcastInt16x16(int16(limit))
-		sh := uint64(shift & 15)
+		sh := archsimd.BroadcastUint32x8(uint32(shift))
 		m := mid[:6*lrStride+len(dst)]
 		for ; x+16 <= len(dst); x += 16 {
 			at := func(i int) i16 { return load16(m[i*lrStride+x:]) }
@@ -371,7 +372,7 @@ func wienerV(dst, mid []uint16, f *[4]int32, round, limit int32, shift uint8) {
 			b0, b1 = weigh(at(4), at(5), k2)
 			a0, a1 = a0.Add(b0), a1.Add(b1)
 			b0, b1 = weigh(at(6), i16{}, k3)
-			a0, a1 = a0.Add(b0).Add(rnd).ShiftAllRight(sh), a1.Add(b1).Add(rnd).ShiftAllRight(sh)
+			a0, a1 = a0.Add(b0).Add(rnd).ShiftRight(sh), a1.Add(b1).Add(rnd).ShiftRight(sh)
 			store16(dst[x:], a0.SaturateToUint16ConcatGrouped(a1).Min(top.ToBits()).AsInt16x16())
 		}
 		archsimd.ClearAVXUpperBits()
@@ -402,7 +403,7 @@ func sgrStats(a, b []int32, src []uint16, st, r int, scale uint32, depth uint8, 
 	if r == 2 {
 		area, inv = archsimd.BroadcastInt32x8(25), archsimd.BroadcastInt32x8(164)
 	}
-	d1, d2 := uint64(depth&7), uint64(2*depth&15)
+	d1, d2 := archsimd.BroadcastUint32x8(uint32(depth)), archsimd.BroadcastUint32x8(uint32(2*depth))
 	r1, r2 := archsimd.BroadcastInt32x8(1<<depth>>1), archsimd.BroadcastInt32x8(1<<(2*depth)>>1)
 	k := archsimd.BroadcastInt32x8(int32(scale))
 	z0, z1 := archsimd.BroadcastUint32x8(1<<19), archsimd.BroadcastUint32x8(255)
@@ -420,7 +421,7 @@ func sgrStats(a, b []int32, src []uint16, st, r int, scale uint32, depth uint8, 
 		}
 		v, u := tq, t
 		if depth > 0 {
-			v, u = tq.Add(r2).ShiftAllRight(d2), t.Add(r1).ShiftAllRight(d1)
+			v, u = tq.Add(r2).ShiftRight(d2), t.Add(r1).ShiftRight(d1)
 		}
 		p := v.Mul(area).Sub(u.AsInt16x16().DotProductPairs(u.AsInt16x16())).Max(i32{})
 		z := p.Mul(k).ToBits().Add(z0).ShiftAllRight(20).Min(z1).AsInt32x8()

@@ -3,6 +3,8 @@ package av1
 import (
 	"math/rand/v2"
 	"testing"
+
+	"github.com/notnil/img/internal/diff"
 )
 
 // The forward transforms must be the inverse of the inverse transforms.
@@ -27,7 +29,7 @@ func TestForward(t *testing.T) {
 					src[i] = uint16(clip(400+a+b*(i%w)+c*(i/w)+rng.IntN(3), 0, 1023))
 					pred[i] = 500
 				}
-				loadResidual(&f.res, src, pred, w, w, h)
+				diff.Residual(&f.res, src, w, pred, w, w, h)
 				f.forward(tx, typ)
 				lv := make([]int32, len(scan))
 				for i, p := range scan {

@@ -136,10 +136,10 @@ func turn8(in, out *[8][8]int32, round int32, shift uint8, limit int32) {
 		turn8Scalar(in, out, round, shift, limit)
 		return
 	}
-	rnd, sh := archsimd.BroadcastInt32x8(round), uint64(shift&3)
+	rnd, sh := archsimd.BroadcastInt32x8(round), archsimd.BroadcastUint32x8(uint32(shift))
 	lo, hi := archsimd.BroadcastInt32x8(^limit), archsimd.BroadcastInt32x8(limit)
 	at := func(i int) i32 {
-		return archsimd.LoadInt32x8Array(&in[i]).Add(rnd).ShiftAllRight(sh).Max(lo).Min(hi)
+		return archsimd.LoadInt32x8Array(&in[i]).Add(rnd).ShiftRight(sh).Max(lo).Min(hi)
 	}
 	r0, r1, r2, r3 := at(0), at(1), at(2), at(3)
 	r4, r5, r6, r7 := at(4), at(5), at(6), at(7)

@@ -2,8 +2,6 @@
 
 package av1
 
-import "github.com/notnil/img/internal/fdct"
-
 func predSmooth(dst []uint16, st int, e *edgeBuf, w, h int)  { predSmoothScalar(dst, st, e, w, h) }
 func predSmoothV(dst []uint16, st int, e *edgeBuf, w, h int) { predSmoothVScalar(dst, st, e, w, h) }
 func predSmoothH(dst []uint16, st int, e *edgeBuf, w, h int) { predSmoothHScalar(dst, st, e, w, h) }
@@ -72,17 +70,3 @@ func sgrFull(t []int32, src []uint16, a0, a1, a2, b0, b1, b2 []int32) {
 func sgrMix(dst, src []uint16, t0, t1 []int32, w0, w1, maxv int32) {
 	sgrMixScalar(dst, src, t0, t1, w0, w1, maxv)
 }
-
-func sine(v *fdct.Lanes, lg, n int) { sineScalar(v, lg, n) }
-
-func loadResidual(res *[8]fdct.Lanes, src, pred []uint16, st, w, h int) int64 {
-	return loadResidualScalar(res, src, pred, st, w, h)
-}
-
-func satd(src, pred []uint16, st, w, h int) int32 { return satdScalar(src, pred, st, w, h) }
-
-func absSum(v []float32) float32 { return absSumScalar(v) }
-
-func levelsOf(out []int32, co []float32, inv float32) { levelsScalar(out, co, inv) }
-
-func sse(a, b []uint16, sa, sb, w, h int) int64 { return sseScalar(a, b, sa, sb, w, h) }

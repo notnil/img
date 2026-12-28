@@ -9,6 +9,7 @@ type Picture struct {
 	Config    []byte
 	Data      []byte
 	W, H      int
+	Pad       [2]int // columns on the right and lines at the bottom to cut off
 	Depth     int
 	Channels  int
 
@@ -120,6 +121,19 @@ func Write(brand string, compatible []string, pic Picture, alpha *Picture) []byt
 					add(i, 0)
 					w.box(it.ConfigBox, func() { w.b = append(w.b, it.Config...) })
 					add(i, 1)
+					if it.Pad != [2]int{} {
+						w.box("clap", func() {
+							for k, size := range [2]int{it.W, it.H} {
+								w.u32(size - it.Pad[k])
+								w.u32(1)
+							}
+							for _, p := range it.Pad {
+								w.u32(-p) // from centre to centre, in halves
+								w.u32(2)
+							}
+						})
+						add(i, 1)
+					}
 					if i == 0 {
 						w.box("colr", func() {
 							w.str("nclx")

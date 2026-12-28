@@ -3,21 +3,9 @@ package av1
 import (
 	"math"
 
+	"github.com/notnil/img/internal/diff"
 	"github.com/notnil/img/internal/par"
 )
-
-// sseScalar sums the squared differences of two blocks.
-func sseScalar(a, b []uint16, sa, sb, w, h int) int64 {
-	sum := int64(0)
-	for y := range h {
-		q := b[y*sb:][:w]
-		for x, v := range a[y*sa:][:w] {
-			d := int64(v) - int64(q[x])
-			sum += d * d
-		}
-	}
-	return sum
-}
 
 // chooseFilters picks the strengths of the loop filters that bring the
 // picture closest to the source.
@@ -69,7 +57,7 @@ func (e *encoder) chooseDeblocking() {
 			// The first and last lines lack a neighbour.
 			o += 4 * pl.Stride
 			lines := (y1-y0)*4 - 8
-			sums[i] = sse(pl.Pix[o:], src.Pix[o:], pl.Stride, src.Stride, pl.W, max(lines, 0))
+			sums[i] = diff.SSE(pl.Pix[o:], src.Pix[o:], pl.Stride, src.Stride, pl.W, max(lines, 0))
 		})
 		t := int64(0)
 		for _, v := range sums {
@@ -159,7 +147,7 @@ func (e *encoder) chooseCDEF() {
 					}
 					bx, by := subOf(p, d.sx), subOf(p, d.sy)
 					o := y*4>>by*d.pl[p].Stride + x*4>>bx
-					sums[min(p, 1)] += sse(from[p].Pix[o:], e.src[p].Pix[o:], d.pl[p].Stride, e.src[p].Stride, 8>>bx, 8>>by)
+					sums[min(p, 1)] += diff.SSE(from[p].Pix[o:], e.src[p].Pix[o:], d.pl[p].Stride, e.src[p].Stride, 8>>bx, 8>>by)
 				}
 			}
 		}

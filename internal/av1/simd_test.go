@@ -166,28 +166,6 @@ func TestKernels(t *testing.T) {
 		addFlatScalar(q, st, w, h, v0[0][0]>>4, int32(maxv))
 		check(fmt.Sprint("flat", w), p, q)
 
-		// Encoder kernels.
-		{
-			var a, b fwdScratch
-			top := smooth(len(pix), maxv, step)
-			e0, e1 := loadResidual(&a.res, pix, top, st, w, h), loadResidualScalar(&b.res, pix, top, st, w, h)
-			if e0 != e1 || a.res != b.res {
-				bad["residual load"]++
-			}
-			if depth == 8 && satd(pix, top, st, w, h) != satdScalar(pix, top, st, w, h) {
-				bad[fmt.Sprint("satd", w, "x", h)]++
-			}
-			if sse(pix, top, st, st, w, h) != sseScalar(pix, top, st, st, w, h) {
-				bad["sse"]++
-			}
-			lg := 2 + rng.IntN(3)
-			sine(&a.res[0], lg, 8)
-			sineScalar(&b.res[0], lg, 8)
-			if a.res != b.res {
-				bad["sine"]++
-			}
-		}
-
 		// Loop restoration.
 		kernelsRestore(rng, depth, smooth, check)
 	}

@@ -1,5 +1,8 @@
 # img
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/notnil/img.svg)](https://pkg.go.dev/github.com/notnil/img)
+[![test](https://github.com/notnil/img/actions/workflows/test.yml/badge.svg)](https://github.com/notnil/img/actions/workflows/test.yml)
+
 Fast image encoders and decoders for Go, in pure Go. Ten formats, one API, no
 cgo and no dependencies outside the standard library.
 
@@ -106,28 +109,28 @@ settings that both support.
 |---|---|---:|---:|
 | PNG | [WoozyMasta/png](https://github.com/woozymasta/png) | 2.7x | 3.8x |
 | | [image/png](https://pkg.go.dev/image/png) | 3.7x | 4.5x |
-| JPEG | [gen2brain/jpegn](https://github.com/gen2brain/jpegn) | 3.0x | 2.3x |
-| | [image/jpeg](https://pkg.go.dev/image/jpeg) | 6.0x | 12.8x |
+| JPEG | [gen2brain/jpegn](https://github.com/gen2brain/jpegn) | 2.3x | 2.1x |
+| | [image/jpeg](https://pkg.go.dev/image/jpeg) | 4.8x | 11.4x |
 | QOI | [xfmoulet/qoi](https://github.com/xfmoulet/qoi) | 1.8x | 15.3x |
-| BMP | [x/image/bmp](https://pkg.go.dev/golang.org/x/image/bmp) | 4.1x | 4.0x |
-| | [sergeymakinen/go-bmp](https://github.com/sergeymakinen/go-bmp) | 4.1x | 4.2x |
-| TIFF | [x/image/tiff](https://pkg.go.dev/golang.org/x/image/tiff) | 9.1x | 1.1x |
+| BMP | [x/image/bmp](https://pkg.go.dev/golang.org/x/image/bmp) | 2.9x | 5.8x |
+| | [sergeymakinen/go-bmp](https://github.com/sergeymakinen/go-bmp) | 3.0x | 6.0x |
+| TIFF | [x/image/tiff](https://pkg.go.dev/golang.org/x/image/tiff) | 7.1x | 1.0x |
 | GIF | [image/gif](https://pkg.go.dev/image/gif) | 2.2x | 32.4x |
-| WebP | [gen2brain/vpx](https://github.com/gen2brain/vpx) | 1.4x | 3.5x |
-| | [deepteams/webp](https://github.com/deepteams/webp) | 5.5x | 5.5x |
-| | [x/image/webp](https://pkg.go.dev/golang.org/x/image/webp) | 2.7x | no encoder |
-| AVIF | [gen2brain/gav1d](https://github.com/gen2brain/gav1d) | 1.3x | 2.1x |
+| WebP | [gen2brain/vpx](https://github.com/gen2brain/vpx) | 1.3x | 3.7x |
+| | [deepteams/webp](https://github.com/deepteams/webp) | 5.8x | 4.4x |
+| | [x/image/webp](https://pkg.go.dev/golang.org/x/image/webp) | 2.6x | no encoder |
+| AVIF | [gen2brain/gav1d](https://github.com/gen2brain/gav1d) | 1.2x | 2.0x |
 | JPEG XL | [gen2brain/jxl](https://github.com/gen2brain/jxl) | 1.8x | 7.2x |
 | | [kovidgoyal/jxl](https://github.com/kovidgoyal/jxl) | 1.9x | 5.8x |
-| HEIC | [gen2brain/h265](https://github.com/gen2brain/h265) | 2.7x | 6.1x |
+| HEIC | [gen2brain/h265](https://github.com/gen2brain/h265) | 2.5x | 4.8x |
 
 These are results on five images, with 4 virtual CPUs and SIMD on. Scratch
 buffers are reused, so repeated calls allocate little beyond the result.
 
 It does not win everywhere. Uncompressed TIFF encoding is slower on opaque
-images, WebP decoding is slightly slower in a few cases, and the first call
-often allocates more than other packages. [BENCHMARKS.md](BENCHMARKS.md) has
-every number, including memory, file size, quality and all the losses.
+images, where it writes files a quarter smaller, and the first call often
+allocates more than other packages. [BENCHMARKS.md](BENCHMARKS.md) has every
+number, including memory, file size, quality and all the losses.
 
 ### SIMD
 
@@ -147,10 +150,13 @@ forces plain Go.
 
 Decoders and encoders are checked against libpng, libjpeg-turbo, libtiff,
 libwebp, dav1d, libavif, libjxl and libheif. The SIMD code is compared with the
-plain Go code on random input, and every decoder has a fuzz test.
+plain Go code on random input, and every decoder has a fuzz test. Every push is
+tested with and without SIMD, on Linux, macOS and Windows, on amd64, ARM and 32
+bits.
 
 ```
 go test ./...
+go test -bench . ./avif                         # or any other format
 IMG_CORPUS=path/to/codec-corpus go test ./...   # github.com/imazen/codec-corpus
 go test -fuzz FuzzDecode ./webp
 cd bench && go run ./verify -format webp FILES  # needs pillow, imagecodecs and pillow_heif

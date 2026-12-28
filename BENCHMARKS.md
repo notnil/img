@@ -41,26 +41,26 @@ Speed is that of this library over the fastest other one for the same setting an
 
 | Operation | Fastest in | Median speed | Range |
 |---|---:|---:|---:|
-| AVIF decode | 10 of 10 | 1.3x | 1.01x to 2.7x |
-| AVIF encode | 10 of 10 | 2.1x | 1.45x to 7.0x |
-| BMP decode | 4 of 4 | 4.1x | 2.70x to 5.8x |
-| BMP encode | 4 of 4 | 4.0x | 3.75x to 5.6x |
+| AVIF decode | 9 of 10 | 1.2x | 0.97x to 2.2x |
+| AVIF encode | 10 of 10 | 2.0x | 1.69x to 6.3x |
+| BMP decode | 4 of 4 | 2.9x | 2.80x to 3.8x |
+| BMP encode | 4 of 4 | 5.8x | 3.46x to 7.4x |
 | GIF decode | 5 of 5 | 2.2x | 1.51x to 3.8x |
 | GIF encode | 10 of 10 | 32.4x | 5.93x to 128.9x |
-| HEIC encode | 10 of 10 | 6.1x | 3.81x to 7.5x |
-| HEIC decode | 10 of 10 | 2.7x | 2.39x to 4.8x |
-| JPEG decode | 15 of 15 | 3.0x | 1.15x to 6.2x |
-| JPEG encode | 20 of 20 | 2.3x | 1.16x to 3.4x |
+| HEIC encode | 10 of 10 | 4.8x | 3.01x to 6.9x |
+| HEIC decode | 10 of 10 | 2.5x | 2.19x to 4.2x |
+| JPEG decode | 15 of 15 | 2.3x | 1.17x to 5.3x |
+| JPEG encode | 19 of 20 | 2.1x | 1.00x to 3.3x |
 | JPEG XL decode | 10 of 10 | 1.8x | 1.30x to 2.5x |
 | JPEG XL encode | 20 of 20 | 5.8x | 1.98x to 15.1x |
 | PNG decode | 5 of 5 | 2.7x | 2.44x to 3.7x |
 | PNG encode | 14 of 15 | 3.8x | 1.00x to 19.5x |
 | QOI decode | 5 of 5 | 1.8x | 1.68x to 2.4x |
 | QOI encode | 4 of 4 | 15.3x | 5.22x to 43.7x |
-| TIFF decode | 20 of 20 | 9.1x | 2.24x to 11.5x |
-| TIFF encode | 6 of 10 | 1.1x | 0.30x to 3.0x |
-| WebP decode | 22 of 25 | 1.6x | 0.91x to 11.0x |
-| WebP encode | 15 of 15 | 3.4x | 1.56x to 13.4x |
+| TIFF decode | 20 of 20 | 7.1x | 2.35x to 12.4x |
+| TIFF encode | 5 of 10 | 1.0x | 0.46x to 2.5x |
+| WebP decode | 25 of 25 | 1.6x | 1.06x to 9.4x |
+| WebP encode | 15 of 15 | 3.5x | 1.20x to 9.1x |
 
 ## Losses
 
@@ -68,40 +68,37 @@ Every case where another library is more than 3% faster, or makes a file that is
 
 | Operation | Setting | Image | What | Ours | Best other | Library |
 |---|---|---|---|---:|---:|---|
+| AVIF decode | q60 | mosaic11mp | time | 99.7 ms | 96.4 ms | gen2brain/gav1d |
 | PNG encode | fast | kodim23 | size | 610.7 kB | 592.7 kB | WoozyMasta/png |
 | PNG encode | fast | screenshot | size | 1254.3 kB | 1229.1 kB | WoozyMasta/png |
-| TIFF encode | none | clic | time | 2.27 ms | 1.00 ms | x/image/tiff |
-| TIFF encode | none | kodim23 | time | 0.34 ms | 0.10 ms | x/image/tiff |
-| TIFF encode | none | mosaic11mp | time | 12.8 ms | 4.40 ms | x/image/tiff |
-| TIFF encode | none | screenshot | time | 3.01 ms | 2.21 ms | x/image/tiff |
-| WebP decode | q75 | clic | time | 40.8 ms | 38.9 ms | gen2brain/vpx |
-| WebP decode | q90 | clic | time | 90.4 ms | 81.9 ms | gen2brain/vpx |
-| WebP decode | q90 | mosaic11mp | time | 263 ms | 248 ms | gen2brain/vpx |
+| TIFF encode | none | clic | time | 1.43 ms | 1.20 ms | x/image/tiff |
+| TIFF encode | none | kodim23 | time | 0.20 ms | 0.09 ms | x/image/tiff |
+| TIFF encode | none | mosaic11mp | time | 6.95 ms | 5.52 ms | x/image/tiff |
+| TIFF encode | none | screenshot | time | 2.75 ms | 2.55 ms | x/image/tiff |
 
 Memory: cases where this library allocates more than 1.5 times as much as the leanest other one, and by how much. Repeated calls reuse buffers; the first call has none to reuse.
 
 | Repeated calls | Cases | MB more |
 |---|---:|---:|
-| AVIF encode | 2 of 10 | 1.2 to 1.4 |
-| BMP encode | 1 of 4 | 1.6 to 1.6 |
 | GIF encode | 1 of 10 | 1.1 to 1.1 |
-| JPEG encode | 1 of 20 | 25.8 to 25.8 |
+| JPEG encode | 1 of 20 | 2.7 to 2.7 |
 | PNG decode | 1 of 5 | 5.7 to 5.7 |
-| WebP encode | 5 of 15 | 1.6 to 24.9 |
+| WebP decode | 2 of 25 | 2.4 to 41.9 |
+| WebP encode | 2 of 15 | 3.1 to 3.2 |
 
 | First call | Cases | MB more |
 |---|---:|---:|
-| AVIF decode | 8 of 10 | 5.0 to 34.0 |
-| AVIF encode | 10 of 10 | 6.2 to 120.2 |
-| BMP encode | 4 of 4 | 1.2 to 33.4 |
+| AVIF decode | 7 of 10 | 5.0 to 34.0 |
+| AVIF encode | 10 of 10 | 6.2 to 90.6 |
+| BMP encode | 3 of 4 | 2.1 to 2.1 |
 | GIF encode | 10 of 10 | 5.1 to 10.9 |
-| HEIC encode | 8 of 10 | 2.8 to 62.9 |
-| JPEG decode | 6 of 15 | 10.1 to 59.7 |
+| HEIC encode | 3 of 10 | 1.6 to 12.8 |
+| JPEG decode | 7 of 15 | 1.1 to 24.7 |
 | JPEG encode | 4 of 20 | 1.1 to 1.6 |
 | JPEG XL encode | 5 of 20 | 30.3 to 196.5 |
 | PNG decode | 2 of 5 | 1.4 to 6.4 |
 | PNG encode | 15 of 15 | 3.3 to 28.5 |
-| TIFF encode | 7 of 10 | 1.1 to 7.0 |
+| TIFF encode | 6 of 10 | 2.1 to 7.0 |
 | WebP decode | 7 of 25 | 1.6 to 41.9 |
 
 Decoded quality: cases where another decoder gets closer to the original from the same lossy file, by more than 0.1 dB.
@@ -164,15 +161,15 @@ Decode time in ms. Allocations are for the second image.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| q75 | **notnil/img** | 1.16 | 4.88 | 16.9 | 5.30 | 1.42 | 68 | 4.6 | 14.3 |
-| q75 | image/jpeg | 3.76 | 31.0 | 122 | 53.3 | 12.2 | 8 | 4.2 | 4.2 |
-| q75 | gen2brain/jpegn | 1.52 | 14.4 | 63.1 | 33.0 | 7.76 | 6 | 4.7 | 4.7 |
-| q90 | **notnil/img** | 1.19 | 6.09 | 26.1 | 5.96 | 1.50 | 68 | 4.7 | 14.7 |
-| q90 | image/jpeg | 4.55 | 41.5 | 156 | 58.7 | 12.5 | 6 | 4.2 | 4.2 |
-| q90 | gen2brain/jpegn | 1.99 | 21.3 | 79.0 | 36.6 | 8.12 | 7 | 5.1 | 5.1 |
-| q90prog | **notnil/img** | 5.31 | 49.3 | 175 | 48.4 | 8.87 | 148 | 15.6 | 18.4 |
-| q90prog | image/jpeg | 8.76 | 91.1 | 320 | 106 | 22.1 | 14 | 20.9 | 20.9 |
-| q90prog | gen2brain/jpegn | 6.11 | 68.5 | 254 | 89.0 | 16.2 | 12 | 21.7 | 21.8 |
+| q75 | **notnil/img** | 0.87 | 4.94 | 13.3 | 5.41 | 1.13 | 68 | 4.6 | 8.9 |
+| q75 | image/jpeg | 2.82 | 23.5 | 93.1 | 38.3 | 8.83 | 8 | 4.2 | 4.2 |
+| q75 | gen2brain/jpegn | 1.17 | 11.3 | 44.5 | 25.1 | 5.97 | 6 | 4.7 | 4.7 |
+| q90 | **notnil/img** | 1.05 | 5.80 | 19.0 | 6.01 | 1.21 | 68 | 4.7 | 12.0 |
+| q90 | image/jpeg | 3.37 | 31.6 | 115 | 42.3 | 8.89 | 6 | 4.2 | 4.2 |
+| q90 | gen2brain/jpegn | 1.49 | 16.1 | 57.6 | 28.1 | 6.15 | 6 | 5.1 | 5.1 |
+| q90prog | **notnil/img** | 4.04 | 40.3 | 130 | 39.8 | 6.07 | 147 | 15.6 | 18.4 |
+| q90prog | image/jpeg | 6.43 | 62.4 | 232 | 89.3 | 16.5 | 14 | 20.9 | 20.9 |
+| q90prog | gen2brain/jpegn | 4.71 | 52.7 | 197 | 76.1 | 13.4 | 10 | 21.7 | 21.8 |
 
 Distance of the decoded picture from the original, PSNR in dB and SSIM.
 
@@ -192,16 +189,16 @@ Encode time in ms.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| q75 | **notnil/img** | 0.74 | 5.03 | 21.9 | 7.10 | 3.49 | 24 | 0.0 | 0.7 |
-| q75 | image/jpeg | 9.48 | 80.8 | 298 | 96.5 | 45.4 | 7 | 0.0 | 0.0 |
-| q75 | gen2brain/jpegn | 1.57 | 16.9 | 63.8 | 23.3 | 7.73 | 1 | 0.2 | 6.7 |
-| q90 | **notnil/img** | 1.05 | 7.94 | 30.5 | 8.28 | 3.51 | 24 | 0.0 | 1.2 |
-| q90 | image/jpeg | 11.0 | 91.0 | 343 | 101 | 45.3 | 7 | 0.0 | 0.0 |
-| q90 | gen2brain/jpegn | 2.16 | 25.9 | 86.4 | 27.1 | 8.09 | 2 | 0.5 | 9.4 |
-| q90 optimized | **notnil/img** | 1.78 | 11.4 | 41.9 | 11.1 | 3.84 | 53 | 0.2 | 9.6 |
-| q90 optimized | gen2brain/jpegn | 2.68 | 26.9 | 101 | 30.9 | 8.64 | 2 | 1.0 | 19.9 |
-| q90 progressive | **notnil/img** | 4.52 | 37.6 | 140 | 38.6 | 9.62 | 112 | 2.2 | 22.0 |
-| q90 progressive | gen2brain/jpegn | 5.64 | 60.4 | 236 | 59.5 | 11.2 | 5 | 2.1 | 18.8 |
+| q75 | **notnil/img** | 0.60 | 4.97 | 19.8 | 6.30 | 2.30 | 24 | 0.0 | 0.7 |
+| q75 | image/jpeg | 7.29 | 57.6 | 223 | 77.6 | 33.0 | 7 | 0.0 | 0.0 |
+| q75 | gen2brain/jpegn | 1.22 | 14.1 | 52.7 | 21.0 | 5.76 | 1 | 0.2 | 6.7 |
+| q90 | **notnil/img** | 0.81 | 7.29 | 26.0 | 8.53 | 2.42 | 24 | 0.0 | 1.2 |
+| q90 | image/jpeg | 8.24 | 69.2 | 256 | 80.3 | 33.3 | 7 | 0.0 | 0.0 |
+| q90 | gen2brain/jpegn | 1.62 | 19.2 | 68.5 | 23.1 | 5.93 | 0 | 0.0 | 9.4 |
+| q90 optimized | **notnil/img** | 1.44 | 10.4 | 36.0 | 11.7 | 3.90 | 53 | 0.0 | 9.6 |
+| q90 optimized | gen2brain/jpegn | 2.09 | 21.9 | 79.2 | 26.9 | 6.76 | 2 | 0.9 | 19.9 |
+| q90 progressive | **notnil/img** | 3.76 | 32.9 | 111 | 42.8 | 9.46 | 111 | 1.2 | 22.0 |
+| q90 progressive | gen2brain/jpegn | 4.23 | 46.8 | 179 | 49.8 | 9.42 | 4 | 1.7 | 18.8 |
 
 Encoded size in kB.
 
@@ -262,17 +259,17 @@ Decode time in ms. Allocations are for the second image.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| lossless | **notnil/img** | 0.22 | 1.04 | 10.0 | 2.88 | 0.99* | 15 | 11.1 | 11.1 |
-| lossless | x/image/bmp | 0.77 | 6.03 | 27.0 | 13.7 | 2.88* | 5 | 11.1 | 11.1 |
-| lossless | sergeymakinen/go-bmp | 0.77 | 5.97 | 27.9 | 13.6 | 2.26 | 5 | 11.1 | 11.1 |
+| lossless | **notnil/img** | 0.22 | 1.39 | 7.59 | 4.11 | 1.20* | 15 | 11.1 | 11.1 |
+| lossless | x/image/bmp | 0.63 | 5.39 | 21.3 | 11.9 | 2.60* | 5 | 11.1 | 11.1 |
+| lossless | sergeymakinen/go-bmp | 0.63 | 5.31 | 23.5 | 12.3 | 2.37 | 5 | 11.1 | 11.1 |
 
 Encode time in ms.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| lossless | **notnil/img** | 0.23 | 1.64 | 7.87 | 2.75 | 0.78 | 13 | 0.1 | 8.4 |
-| lossless | x/image/bmp | 0.88 | 6.49 | 32.4 | 15.5 | 3.02* | 2 | 0.0 | 0.0 |
-| lossless | sergeymakinen/go-bmp | 0.96 | 6.44 | 33.3 | 15.4 | 3.01* | 2 | 0.0 | 0.0 |
+| lossless | **notnil/img** | 0.17 | 1.08 | 5.38 | 2.19 | 0.56 | 29 | 0.0 | 2.1 |
+| lossless | x/image/bmp | 0.60 | 4.70 | 38.8 | 16.2 | 2.41* | 2 | 0.0 | 0.0 |
+| lossless | sergeymakinen/go-bmp | 0.62 | 4.86 | 40.1 | 20.2 | 2.42* | 2 | 0.0 | 0.0 |
 
 Encoded size in kB.
 
@@ -288,24 +285,24 @@ Decode time in ms. Allocations are for the second image.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| deflate | **notnil/img** | 1.52 | 13.1 | 41.5 | 8.52 | 2.06 | 148 | 11.2 | 11.5 |
-| deflate | x/image/tiff | 14.8 | 127 | 452 | 73.5 | 14.1 | 5556 | 17.4 | 17.4 |
-| lzw | **notnil/img** | 1.51 | 13.4 | 55.7 | 11.0 | 2.85 | 149 | 11.2 | 11.6 |
-| lzw | x/image/tiff | 13.9 | 109 | 427 | 120 | 32.6 | 673 | 14.7 | 14.7 |
-| none | **notnil/img** | 0.19 | 2.09 | 12.7 | 5.29 | 0.86 | 14 | 11.3 | 19.5 |
-| none | x/image/tiff | 1.26 | 11.3 | 84.8 | 29.7 | 1.93 | 22 | 19.5 | 19.5 |
-| packbits | **notnil/img** | 0.26 | 1.70 | 8.37 | 3.42 | 3.59 | 147 | 11.2 | 11.5 |
-| packbits | x/image/tiff | 2.34 | 17.1 | 86.2 | 35.6 | 41.1 | 2455 | 48.2 | 48.2 |
+| deflate | **notnil/img** | 1.49 | 11.0 | 35.9 | 8.92 | 2.02 | 148 | 11.2 | 11.5 |
+| deflate | x/image/tiff | 11.3 | 94.8 | 346 | 60.9 | 12.0 | 5556 | 17.4 | 17.4 |
+| lzw | **notnil/img** | 1.58 | 14.9 | 43.3 | 10.5 | 2.06 | 149 | 11.2 | 11.6 |
+| lzw | x/image/tiff | 10.7 | 81.4 | 316 | 97.8 | 25.5 | 673 | 14.7 | 14.7 |
+| none | **notnil/img** | 0.18 | 2.49 | 10.9 | 6.38 | 0.91 | 14 | 11.2 | 19.5 |
+| none | x/image/tiff | 1.08 | 9.41 | 63.0 | 25.1 | 2.13 | 22 | 19.5 | 19.5 |
+| packbits | **notnil/img** | 0.25 | 1.73 | 8.77 | 4.81 | 3.82 | 147 | 11.1 | 11.5 |
+| packbits | x/image/tiff | 2.06 | 15.4 | 71.8 | 32.6 | 30.7 | 2455 | 48.2 | 48.2 |
 
 Encode time in ms.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| none | **notnil/img** | 0.34 | 2.27 | 12.8 | 3.01 | 0.59 | 115 | 0.0 | 1.1 |
-| none | x/image/tiff | 0.10 | 1.00 | 4.40 | 2.21 | 0.60 | 22 | 0.0 | 0.0 |
-| deflate | **notnil/img** | 28.7 | 117 | 373 | 35.5 | 7.45 | 122 | 0.2 | 13.7 |
-| deflate | x/image/tiff | 33.6 | 283 | 985 | 106 | 18.4 | 54 | 17.9 | 17.9 |
-| lzw | **notnil/img** | 5.79 | 29.7 | 98.6 | 35.0 | 9.28 | 63 | 0.2 | 12.2 |
+| none | **notnil/img** | 0.20 | 1.43 | 6.95 | 2.75 | 0.68 | 73 | 0.0 | 2.1 |
+| none | x/image/tiff | 0.09 | 1.20 | 5.52 | 2.55 | 0.67 | 22 | 0.0 | 0.0 |
+| deflate | **notnil/img** | 24.4 | 96.0 | 389 | 39.5 | 6.82 | 118 | 0.2 | 13.7 |
+| deflate | x/image/tiff | 26.2 | 220 | 775 | 86.6 | 16.7 | 54 | 17.9 | 17.9 |
+| lzw | **notnil/img** | 5.92 | 24.7 | 87.7 | 27.8 | 9.28 | 63 | 0.3 | 11.8 |
 
 Encoded size in kB.
 
@@ -366,20 +363,20 @@ Decode time in ms. Allocations are for the second image.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| lossless | **notnil/img** | 6.62 | 45.4 | 232 | 24.6 | 5.06 | 36 | 17.3 | 22.9 |
-| lossless | deepteams/webp | 9.87 | 70.6 | 318 | 25.4 | 6.52 | 29 | 15.0 | 26.6 |
-| lossless | gen2brain/vpx | 14.3 | 111 | 438 | 103 | 21.9 | 29 | 17.3 | 26.4 |
-| lossless | x/image/webp | 17.2 | 128 | 616 | 93.5 | 21.8 | 595 | 11.6 | 11.6 |
-| q75 | **notnil/img** | 2.59 | 40.8 | 144 | 33.3 | 7.85 | 62 | 4.7 | 4.7 |
-| q75 | **notnil/img to RGB** | 3.11 | 41.5 | 147 | 37.5 | 10.6 | 75 | 15.9 | 15.9 |
-| q75 | deepteams/webp | 29.1 | 230 | 893 | 401 | 116 | 10 | 13.0 | 15.8 |
-| q75 | gen2brain/vpx | 3.52 | 38.9 | 149 | 40.5 | 18.0 | 12 | 8.1 | 13.0 |
-| q75 | x/image/webp | 9.31 | 101 | 376 | 96.6 | 27.3 | 13 | 4.6 | 4.6 |
-| q90 | **notnil/img** | 5.39 | 90.4 | 263 | 48.4 | 8.18 | 61 | 4.7 | 4.7 |
-| q90 | **notnil/img to RGB** | 5.81 | 91.8 | 284 | 50.5 | 11.2 | 78 | 15.9 | 15.9 |
-| q90 | deepteams/webp | 32.0 | 262 | 995 | 388 | 105 | 10 | 13.5 | 16.3 |
-| q90 | gen2brain/vpx | 5.69 | 81.9 | 248 | 50.6 | 17.9 | 17 | 10.3 | 13.5 |
-| q90 | x/image/webp | 13.7 | 156 | 551 | 99.9 | 22.0 | 13 | 5.2 | 5.2 |
+| lossless | **notnil/img** | 5.18 | 33.3 | 175 | 21.2 | 5.30 | 35 | 14.7 | 22.9 |
+| lossless | deepteams/webp | 7.44 | 53.8 | 233 | 22.7 | 5.64 | 29 | 16.3 | 26.6 |
+| lossless | gen2brain/vpx | 10.6 | 91.2 | 360 | 89.6 | 17.2 | 24 | 15.0 | 26.4 |
+| lossless | x/image/webp | 13.2 | 99.0 | 455 | 79.1 | 16.6 | 595 | 11.6 | 11.6 |
+| q75 | **notnil/img** | 2.31 | 24.9 | 89.5 | 24.0 | 8.77 | 65 | 4.7 | 4.7 |
+| q75 | **notnil/img to RGB** | 2.30 | 28.5 | 105 | 31.3 | 9.98 | 79 | 15.9 | 15.9 |
+| q75 | deepteams/webp | 21.3 | 169 | 657 | 294 | 85.9 | 10 | 13.0 | 15.8 |
+| q75 | gen2brain/vpx | 2.79 | 31.3 | 110 | 31.7 | 14.4 | 13 | 8.3 | 13.0 |
+| q75 | x/image/webp | 6.74 | 74.0 | 269 | 69.9 | 20.8 | 13 | 4.6 | 4.6 |
+| q90 | **notnil/img** | 3.94 | 54.3 | 162 | 32.5 | 8.15 | 64 | 4.7 | 4.7 |
+| q90 | **notnil/img to RGB** | 3.99 | 58.0 | 178 | 38.7 | 10.4 | 80 | 15.9 | 15.9 |
+| q90 | deepteams/webp | 23.3 | 193 | 743 | 290 | 80.4 | 10 | 13.5 | 16.3 |
+| q90 | gen2brain/vpx | 4.30 | 64.6 | 187 | 40.2 | 14.2 | 12 | 9.0 | 13.5 |
+| q90 | x/image/webp | 10.1 | 113 | 406 | 74.7 | 17.7 | 13 | 5.2 | 5.2 |
 
 Distance of the decoded picture from the original, PSNR in dB and SSIM.
 
@@ -400,19 +397,19 @@ Encode time in ms.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| q75 | **notnil/img** | 11.2 | 109 | 398 | 119 | 44.3 | 102 | 3.1 | 14.8 |
-| q75 | deepteams/webp | 68.1 | 556 | 2176 | 847 | 2052 | 249 | 8.1 | 22.5 |
-| q75 | gen2brain/vpx | 37.4 | 375 | 1359 | 414 | 592 | 2 | 1.5 | 73.6 |
-| q90 | **notnil/img** | 14.6 | 207 | 572 | 124 | 45.2 | 151 | 10.6 | 17.1 |
-| q90 | deepteams/webp | 79.6 | 791 | 2714 | 896 | 2076 | 257 | 15.2 | 40.5 |
-| q90 | gen2brain/vpx | 50.9 | 537 | 1850 | 484 | 593 | 48 | 44.5 | 129.1 |
-| q75 fast | **notnil/img** | 10.6 | 135 | 344 | 108 | 32.6 | 105 | 7.0 | 14.8 |
-| q75 best | **notnil/img** | 21.4 | 278 | 732 | 245 | 93.2 | 142 | 7.0 | 15.0 |
-| lossless | **notnil/img** | 61.0 | 537 | 2117 | 509 | 84.8 | 1760 | 24.9 | 73.4 |
-| lossless | deepteams/webp | 129 | 839 | 4680 | 3011 | 575 | 665 | 194.8 | 307.4 |
-| lossless | gen2brain/vpx | 214 | 1307 | 8881 | 2883 | 772 | 0 | 0.0 | 483.5 |
-| lossless fast | **notnil/img** | 37.7 | 209 | 815 | 120 | 26.5 | 1049 | 28.4 | 79.7 |
-| lossless best | **notnil/img** | 88.7 | 574 | 9467 | 895 | 139 | 2103 | 25.6 | 74.6 |
+| q75 | **notnil/img** | 12.1 | 108 | 282 | 93.5 | 49.8 | 103 | 5.1 | 14.8 |
+| q75 | deepteams/webp | 53.5 | 460 | 1906 | 712 | 2318 | 193 | 8.1 | 22.5 |
+| q75 | gen2brain/vpx | 27.9 | 287 | 1034 | 325 | 430 | 44 | 26.0 | 73.6 |
+| q90 | **notnil/img** | 15.1 | 156 | 369 | 96.4 | 49.0 | 147 | 8.0 | 17.1 |
+| q90 | deepteams/webp | 62.8 | 570 | 2375 | 800 | 2181 | 208 | 4.7 | 40.5 |
+| q90 | gen2brain/vpx | 37.2 | 415 | 1411 | 378 | 446 | 48 | 44.5 | 129.1 |
+| q75 fast | **notnil/img** | 11.0 | 70.9 | 341 | 105 | 34.1 | 96 | 5.6 | 14.8 |
+| q75 best | **notnil/img** | 23.2 | 219 | 547 | 271 | 75.4 | 148 | 8.1 | 15.0 |
+| lossless | **notnil/img** | 55.6 | 554 | 1892 | 493 | 79.4 | 1752 | 27.1 | 73.8 |
+| lossless | deepteams/webp | 90.0 | 666 | 3539 | 2108 | 594 | 665 | 194.8 | 307.4 |
+| lossless | gen2brain/vpx | 160 | 1048 | 7538 | 2139 | 542 | 389 | 161.2 | 483.5 |
+| lossless fast | **notnil/img** | 29.2 | 196 | 790 | 113 | 22.4 | 1050 | 32.2 | 79.5 |
+| lossless best | **notnil/img** | 66.5 | 495 | 8826 | 733 | 119 | 2094 | 21.7 | 74.5 |
 
 Encoded size in kB.
 
@@ -451,10 +448,10 @@ Decode time in ms. Allocations are for the second image.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| q60 | **notnil/img** | 5.74 | 58.5 | 130 | 41.7 | 6.08 | 187 | 6.1 | 15.9 |
-| q60 | gen2brain/gav1d | 7.71 | 74.9 | 132 | 53.7 | 16.5 | 115 | 9.6 | 9.6 |
-| q80 | **notnil/img** | 9.18 | 98.7 | 197 | 48.9 | 6.98 | 168 | 6.2 | 16.5 |
-| q80 | gen2brain/gav1d | 11.4 | 115 | 226 | 61.9 | 17.6 | 116 | 10.4 | 10.4 |
+| q60 | **notnil/img** | 4.96 | 45.7 | 99.7 | 33.5 | 5.86 | 171 | 4.9 | 16.0 |
+| q60 | gen2brain/gav1d | 5.94 | 55.1 | 96.4 | 39.9 | 12.7 | 115 | 9.6 | 9.6 |
+| q80 | **notnil/img** | 8.00 | 76.2 | 147 | 39.7 | 6.44 | 168 | 5.0 | 16.2 |
+| q80 | gen2brain/gav1d | 8.46 | 85.0 | 172 | 45.8 | 13.0 | 115 | 10.4 | 10.4 |
 
 Distance of the decoded picture from the original, PSNR in dB and SSIM.
 
@@ -469,13 +466,13 @@ Encode time in ms.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| q60 | **notnil/img** | 69.5 | 683 | 2053 | 541 | 90.3 | 2464 | 14.4 | 49.6 |
-| q60 | gen2brain/gav1d | 147 | 1322 | 2980 | 2039 | 635 | 97 | 14.2 | 14.2 |
-| q80 | **notnil/img** | 85.6 | 866 | 2435 | 528 | 91.2 | 1519 | 11.5 | 55.7 |
-| q80 | gen2brain/gav1d | 188 | 1823 | 3840 | 2249 | 552 | 100 | 19.7 | 19.7 |
-| q60 fast | **notnil/img** | 27.5 | 238 | 852 | 246 | 53.2 | 1972 | 10.6 | 49.5 |
-| q60 best | **notnil/img** | 370 | 4091 | 12171 | 2141 | 353 | 2809 | 21.6 | 50.4 |
-| lossless | **notnil/img** | 144 | 1000 | 2989 | 697 | 119 | 3068 | 64.1 | 124.5 |
+| q60 | **notnil/img** | 65.7 | 621 | 1496 | 512 | 71.0 | 2497 | 11.6 | 49.6 |
+| q60 | gen2brain/gav1d | 117 | 1052 | 2787 | 1559 | 448 | 97 | 14.2 | 14.2 |
+| q80 | **notnil/img** | 75.6 | 687 | 2042 | 466 | 78.2 | 1610 | 6.9 | 55.7 |
+| q80 | gen2brain/gav1d | 147 | 1416 | 3503 | 1718 | 430 | 100 | 19.7 | 19.7 |
+| q60 fast | **notnil/img** | 26.9 | 178 | 804 | 230 | 43.3 | 2051 | 7.0 | 49.5 |
+| q60 best | **notnil/img** | 378 | 3126 | 9009 | 2172 | 298 | 2456 | 6.1 | 50.4 |
+| lossless | **notnil/img** | 133 | 728 | 2163 | 557 | 100 | 2964 | 52.6 | 124.5 |
 
 Encoded size in kB.
 
@@ -569,12 +566,12 @@ Decode time in ms. Allocations are for the second image.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| q50 | **notnil/img** | 4.28 | 33.7 | 115 | 31.0 | 6.49 | 237 | 4.8 | 14.7 |
-| q50 | **notnil/img to RGB** | 4.76 | 38.9 | 141 | 37.0 | 8.36 | 283 | 20.7 | 25.9 |
-| q50 | gen2brain/h265 | 14.7 | 104 | 357 | 100 | 35.6 | 4179 | 28.1 | 28.1 |
-| q75 | **notnil/img** | 8.57 | 56.9 | 210 | 34.4 | 6.01 | 234 | 5.2 | 13.7 |
-| q75 | **notnil/img to RGB** | 9.02 | 60.1 | 227 | 39.4 | 7.59 | 277 | 20.9 | 24.9 |
-| q75 | gen2brain/h265 | 21.6 | 153 | 559 | 122 | 36.2 | 161 | 28.9 | 28.9 |
+| q50 | **notnil/img** | 4.18 | 36.3 | 113 | 34.5 | 5.64 | 236 | 4.3 | 14.7 |
+| q50 | **notnil/img to RGB** | 4.43 | 38.4 | 134 | 44.2 | 7.53 | 275 | 19.4 | 25.6 |
+| q50 | gen2brain/h265 | 12.2 | 95.5 | 359 | 96.7 | 29.7 | 4180 | 28.1 | 28.1 |
+| q75 | **notnil/img** | 8.39 | 59.4 | 216 | 38.3 | 5.44 | 237 | 5.2 | 13.7 |
+| q75 | **notnil/img to RGB** | 8.01 | 60.9 | 229 | 44.8 | 7.08 | 277 | 21.5 | 24.9 |
+| q75 | gen2brain/h265 | 17.9 | 151 | 567 | 113 | 29.8 | 158 | 28.9 | 28.9 |
 
 Distance of the decoded picture from the original, PSNR in dB and SSIM.
 
@@ -591,14 +588,14 @@ Encode time in ms.
 
 | Setting | Library | kodim23 | clic | mosaic11mp | screenshot | gui-alpha | Allocations | MB allocated | MB first call |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| q50 | **notnil/img** | 65.0 | 683 | 1956 | 389 | 96.9 | 1003 | 6.8 | 39.8 |
-| q50 | gen2brain/h265 | 248 | 2923 | 9589 | 2814 | 620 | 6331 | 18.4 | 18.4 |
-| q75 | **notnil/img** | 103 | 657 | 2588 | 421 | 101 | 623 | 16.3 | 45.6 |
-| q75 | gen2brain/h265 | 475 | 4360 | 14957 | 3162 | 658 | 162 | 32.7 | 32.7 |
-| q50 fast | **notnil/img** | 31.8 | 308 | 1015 | 212 | 42.0 | 869 | 9.3 | 39.6 |
-| q50 best | **notnil/img** | 110 | 1442 | 4098 | 841 | 159 | 4688 | 16.1 | 40.1 |
-| lossless | **notnil/img** | 114 | 816 | 2964 | 420 | 72.0 | 2324 | 10.4 | 86.2 |
-| lossless | gen2brain/h265 | 14.4* | 112* | 513* | 234* | 98.5* | 154 | 65.3 | 65.3 |
+| q50 | **notnil/img** | 65.8 | 696 | 2031 | 411 | 72.7 | 956 | 4.3 | 31.2 |
+| q50 | gen2brain/h265 | 198 | 2339 | 7710 | 2260 | 492 | 6331 | 18.4 | 18.4 |
+| q75 | **notnil/img** | 89.5 | 679 | 2659 | 417 | 75.2 | 557 | 2.8 | 37.0 |
+| q75 | gen2brain/h265 | 380 | 3421 | 12323 | 2573 | 520 | 162 | 32.7 | 32.7 |
+| q50 fast | **notnil/img** | 29.9 | 223 | 1106 | 234 | 31.8 | 824 | 4.3 | 31.0 |
+| q50 best | **notnil/img** | 116 | 1267 | 4262 | 833 | 117 | 901 | 6.6 | 31.4 |
+| lossless | **notnil/img** | 108 | 913 | 3291 | 416 | 56.4 | 2316 | 11.0 | 68.8 |
+| lossless | gen2brain/h265 | 11.2* | 83.0* | 336* | 167* | 72.6* | 154 | 65.3 | 65.3 |
 
 Encoded size in kB.
 

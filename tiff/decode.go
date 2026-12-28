@@ -95,7 +95,7 @@ func (f *file) layout(d dir) (*layout, error) {
 	if l.w <= 0 || l.h <= 0 {
 		return nil, FormatError("missing or zero dimensions")
 	}
-	if l.w > maxPixels/l.h {
+	if int64(l.w) > maxPixels/int64(l.h) {
 		return nil, UnsupportedError("image size")
 	}
 	if l.spp < 1 || l.spp > 64 {
@@ -374,7 +374,7 @@ func (f *file) decode(d dir) (image.Image, error) {
 	if raw := l.rowBytes() * l.blockH; raw > maxDecodedBytes/64 || (raw > 1<<26 && raw/4096 > len(f.b)) {
 		return nil, FormatError("strip or tile too large for the file")
 	}
-	if total := l.w * l.h; total > 1<<26 && total/4096 > len(f.b) {
+	if total := int64(l.w) * int64(l.h); total > 1<<26 && total/4096 > int64(len(f.b)) {
 		return nil, FormatError("image too large for the file")
 	}
 	src := make([][]byte, blocks*planes)

@@ -333,7 +333,7 @@ func readInfo(r *bitReader) *Info {
 		}
 	}
 	r.check()
-	if m.Width == 0 || m.Width > maxSide || m.Height > maxSide || m.Width*m.Height > maxPixels {
+	if m.Width == 0 || m.Width > maxSide || m.Height > maxSide || int64(m.Width)*int64(m.Height) > maxPixels {
 		fail("bad image size")
 	}
 	return m
@@ -562,7 +562,7 @@ func (f *frameHeader) read(r *bitReader, m *Info, imgW, imgH int) {
 			f.x0, f.y0 = int(signed(dim())), int(signed(dim()))
 		}
 		f.w, f.h = int(dim()), int(dim())
-		if f.w == 0 || f.h == 0 || f.w*f.h > maxPixels {
+		if f.w == 0 || f.h == 0 || int64(f.w)*int64(f.h) > maxPixels {
 			fail("bad frame size")
 		}
 		f.full = f.x0 <= 0 && f.y0 <= 0 && f.w+f.x0 >= imgW && f.h+f.y0 >= imgH

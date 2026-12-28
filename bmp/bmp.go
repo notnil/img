@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"math"
 	"math/bits"
 	"sync"
 
@@ -247,7 +248,7 @@ func DecodeBytes(data []byte) (image.Image, error) {
 	if h.comp == biRLE8 || h.comp == biRLE4 {
 		// Two bytes can skip at most 255 rows, so tiny files cannot justify
 		// huge images.
-		if h.h/255 > len(p) || h.w*h.h/(255*255) > len(p)+1 {
+		if h.h/255 > len(p) || int64(h.w)*int64(h.h)/(255*255) > int64(len(p)+1) {
 			return nil, io.ErrUnexpectedEOF
 		}
 		m := image.NewPaletted(rect, h.pal)
@@ -496,7 +497,7 @@ func Encode(w io.Writer, m image.Image) error {
 	offset := fileHeader + head + len(pal)
 	step := (width*bpp + 31) / 32 * 4
 	size := offset + step*height
-	if size > 1<<32-1 {
+	if uint64(size) > math.MaxUint32 {
 		return errors.New("bmp: image too large")
 	}
 	buf := bufs.Get().(*[]byte)

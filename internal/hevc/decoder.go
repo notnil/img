@@ -215,7 +215,7 @@ type span struct {
 func decodePicture(segs []*segment, workers int) (*yuv.Frame, error) {
 	p := segs[0].pps
 	s := p.sps
-	if s.w*s.h > maxPixels {
+	if int64(s.w)*int64(s.h) > maxPixels {
 		return nil, ErrUnsupported
 	}
 	total := 0

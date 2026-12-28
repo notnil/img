@@ -69,7 +69,7 @@ func Decode(data []byte, opt Options) (res *Result, err error) {
 }
 
 func (d *decoder) limit(w, h int) {
-	if d.opt.MaxPixels > 0 && w*h > d.opt.MaxPixels {
+	if d.opt.MaxPixels > 0 && int64(w)*int64(h) > int64(d.opt.MaxPixels) {
 		fail("image of %d by %d pixels is too large", w, h)
 	}
 }

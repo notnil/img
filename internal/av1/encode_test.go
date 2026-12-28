@@ -48,17 +48,17 @@ func TestEncode(t *testing.T) {
 		if g.W != w || g.H != h || g.BitDepth != depth || g.Mono != f.Mono {
 			t.Fatalf("case %d: got %+v", i, g)
 		}
-		limit := int(dqTbl[(depth-8)/2][o.Q][1])
+		limit := int64(dqTbl[(depth-8)/2][o.Q][1])
 		if o.Q == 0 {
 			limit = 0
 		}
-		sum, n := 0, 0
+		sum, n := int64(0), int64(0)
 		for p := range f.Count() {
 			for y := range f.Planes[p].H {
 				a, b := f.Planes[p].Row(y), g.Planes[p].Row(y)
 				for x := range a {
 					d := int(a[x]) - int(b[x])
-					sum += d * d
+					sum += int64(d * d)
 					n++
 				}
 			}

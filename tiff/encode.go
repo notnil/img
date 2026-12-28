@@ -253,7 +253,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	if comp == compNone {
 		// Sizes are known, so the strips are laid out in one buffer.
 		total := rowBytes * s.h
-		if total+1<<20 > math.MaxUint32 {
+		if uint64(total)+1<<20 > math.MaxUint32 {
 			return errors.New("tiff: image too large")
 		}
 		if s.direct != nil && s.stride == rowBytes {
@@ -302,7 +302,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 			offsets[i], counts[i] = uint32(off), uint32(len(p))
 			off += len(p)
 		}
-		if off+1<<20 > math.MaxUint32 {
+		if uint64(off)+1<<20 > math.MaxUint32 {
 			return errors.New("tiff: image too large")
 		}
 	}

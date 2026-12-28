@@ -81,7 +81,7 @@ func writeRIFF(w io.Writer, chunks ...chunk) error {
 	for _, c := range chunks {
 		size += 8 + len(c.data) + len(c.data)&1
 	}
-	if size > 1<<32-10 {
+	if uint64(size) > 1<<32-10 {
 		return errors.New("webp: image too large")
 	}
 	b := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(size))

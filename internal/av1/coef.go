@@ -304,7 +304,7 @@ func (t *tile) coefs2D(tx, eob, tok, shift int, lo *[41][4]uint16, hi *[21][4]ui
 		}
 		lv[rc] = uint8(tok + min(tok, 3)<<6)
 		w.pos[n&1023], w.tok[n&1023] = uint16(rc), uint8(tok)
-		n += int(uint(-tok) >> 63)
+		n += b2i(tok > 0)
 	}
 	s.dif, s.rng, s.cnt = dif, rng, cnt
 	dc := s.symbol4(&lo[0])

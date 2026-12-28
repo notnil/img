@@ -82,7 +82,7 @@ var errSize = errors.New("av1: picture is too large")
 // Encode codes a frame as a sequence header and a key frame. It returns the
 // open bitstream units and, on its own, the sequence header unit.
 func Encode(f *Frame, o EncodeOptions) (data, seq []byte, err error) {
-	if f.W < 1 || f.H < 1 || f.W > 65536 || f.H > 65536 || f.W*f.H > maxSamples {
+	if f.W < 1 || f.H < 1 || f.W > 65536 || f.H > 65536 || int64(f.W)*int64(f.H) > maxSamples {
 		return nil, nil, errSize
 	}
 	s := &seqHeader{

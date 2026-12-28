@@ -251,7 +251,7 @@ func newPlane(w, h, padW, padH int) Plane {
 }
 
 func decodeFrame(s *seqHeader, h *frameHeader, tiles [][]byte, o Options) (*Frame, error) {
-	if h.upW*h.h > maxSamples {
+	if int64(h.upW)*int64(h.h) > maxSamples {
 		return nil, errInvalid
 	}
 	d := &decoder{

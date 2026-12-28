@@ -86,7 +86,7 @@ func Encode(f *yuv.Frame, o EncodeOptions) (config, data []byte, err error) {
 }
 
 func newEncoder(f *yuv.Frame, o EncodeOptions) (*encoder, error) {
-	if f.W < 1 || f.H < 1 || f.W > 65535-8 || f.H > 65535-8 || f.W*f.H > maxPixels {
+	if f.W < 1 || f.H < 1 || f.W > 65535-8 || f.H > 65535-8 || int64(f.W)*int64(f.H) > maxPixels {
 		return nil, errSize
 	}
 	e := &encoder{lossless: o.Lossless, workers: par.Workers(o.Workers), opt: efforts[min(max(o.Effort, 1), 3)]}

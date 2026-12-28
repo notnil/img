@@ -235,7 +235,7 @@ func (p *parser) frames(limit int) ([]frame, error) {
 func (f *frame) decode() (*image.Paletted, error) {
 	w, h := f.r.Dx(), f.r.Dy()
 	// A 12-bit code covers fewer than 4096 pixels.
-	if w*h/2731 > len(f.data) {
+	if int64(w)*int64(h)/2731 > int64(len(f.data)) {
 		return nil, io.ErrUnexpectedEOF
 	}
 	data := make([]byte, 0, len(f.data))

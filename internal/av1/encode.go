@@ -187,7 +187,6 @@ func (e *encoder) load(f *Frame) {
 		sx, sy := subOf(p, d.sx), subOf(p, d.sy)
 		in := &f.Planes[p]
 		e.src[p] = newPlane(in.W, in.H, padW>>sx, padH>>sy)
-		d.pl[p] = newPlane(in.W, in.H, padW>>sx, padH>>sy)
 		out := &e.src[p]
 		w := padW >> sx
 		par.Rows(padH>>sy, 256, d.workers, func(lo, hi int) {
@@ -199,6 +198,11 @@ func (e *encoder) load(f *Frame) {
 		})
 	}
 	f.Release()
+	// The reconstruction can now take over the memory of the frame.
+	for p := range e.planes {
+		sx, sy := subOf(p, d.sx), subOf(p, d.sy)
+		d.pl[p] = newPlane(e.src[p].W, e.src[p].H, padW>>sx, padH>>sy)
+	}
 }
 
 // layTiles splits the picture into as few tiles as the format allows.

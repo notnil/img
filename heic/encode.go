@@ -18,15 +18,15 @@ const DefaultQuality = 50
 // default quality.
 type Options struct {
 	// Lossless keeps every pixel of images with up to eight bits per channel,
-	// including the colour of transparent ones. Deeper images are first
+	// including the color of transparent ones. Deeper images are first
 	// reduced to ten bits.
 	Lossless bool
 	// Quality of lossy compression ranges from 1 to 100, on the scale that
 	// libheif uses; 0 means DefaultQuality.
 	Quality int
-	// AlphaQuality is the quality of the opacity; 0 means that of the colour.
+	// AlphaQuality is the quality of the opacity; 0 means that of the color.
 	AlphaQuality int
-	// FullChroma keeps colour at full resolution instead of halving it.
+	// FullChroma keeps color at full resolution instead of halving it.
 	FullChroma bool
 	// Effort trades speed for size, from 1 (fast) to 3 (best); 0 means 2.
 	Effort int
@@ -59,13 +59,15 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	if b.Dx() < 1 || b.Dy() < 1 || b.Dx() > 65520 || b.Dy() > 65520 {
 		return errors.New("heic: image size out of range")
 	}
-	colour, alpha := yuv.FromImage(m, yuv.Layout{Exact: opt.Lossless, Full: opt.FullChroma, Workers: opt.Workers})
+	frame, alpha := yuv.FromImage(m, yuv.Layout{Exact: opt.Lossless, Full: opt.FullChroma, Workers: opt.Workers})
 	var pad [2]int
-	if colour.Subsampled() {
-		pad = [2]int{colour.W & 1, colour.H & 1} // the format cannot say odd sizes
+	if frame.Subsampled() {
+		pad = [2]int{frame.W & 1, frame.H & 1} // the format cannot say odd sizes
 	}
 	code := func(f *yuv.Frame, quality int) (*bmff.Picture, error) {
-		f = padded(f, pad)
+		if pad != [2]int{} {
+			f = f.Extend(f.W+pad[0], f.H+pad[1], opt.Workers)
+		}
 		config, data, err := hevc.Encode(f, hevc.EncodeOptions{
 			QP: quantizer(quality), Lossless: opt.Lossless, Effort: opt.Effort, Workers: opt.Workers,
 		})
@@ -78,7 +80,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 			Primaries: f.Primaries, Transfer: f.Transfer, Matrix: f.Matrix, FullRange: f.FullRange,
 		}, nil
 	}
-	pic, err := code(colour, opt.Quality)
+	pic, err := code(frame, opt.Quality)
 	if err != nil {
 		return err
 	}
@@ -89,7 +91,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 		}
 	}
 	brand := "heix"
-	if colour.Subsampled() && colour.BitDepth == 8 {
+	if frame.Subsampled() && frame.BitDepth == 8 {
 		brand = "heic"
 	}
 	err = bmff.Write(w, brand, []string{"mif1", "miaf", brand}, *pic, mask)
@@ -98,24 +100,4 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 		mem.Bytes.Put(mask.Data)
 	}
 	return err
-}
-
-// padded repeats the last column and line of a frame.
-func padded(f *yuv.Frame, pad [2]int) *yuv.Frame {
-	if pad == [2]int{} {
-		return f
-	}
-	g := f.New(f.W+pad[0], f.H+pad[1])
-	for c := range f.Count() {
-		in, out := &f.Planes[c], &g.Planes[c]
-		for y := range out.H {
-			row, from := out.Row(y), in.Row(min(y, in.H-1))
-			copy(row, from)
-			for x := in.W; x < out.W; x++ {
-				row[x] = from[in.W-1]
-			}
-		}
-	}
-	f.Release()
-	return g
 }

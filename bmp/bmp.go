@@ -12,11 +12,11 @@ import (
 	"io"
 	"math"
 	"math/bits"
-	"sync"
 
 	"github.com/notnil/img/internal/input"
 	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/pix"
+	"github.com/notnil/img/internal/rows"
 )
 
 // FormatError reports that the input is not a valid BMP.
@@ -204,7 +204,7 @@ func (h *header) model() color.Model {
 	return color.RGBAModel
 }
 
-// DecodeConfig returns the colour model and dimensions of a BMP image.
+// DecodeConfig returns the color model and dimensions of a BMP image.
 func DecodeConfig(r io.Reader) (image.Config, error) {
 	buf := make([]byte, maxHeader)
 	n, err := io.ReadFull(r, buf)
@@ -445,9 +445,7 @@ func (h *header) rle(m *image.Paletted, p []byte) error {
 	}
 }
 
-var bufs = sync.Pool{New: func() any { return new([]byte) }}
-
-// Encode writes m to w. Grey and paletted images are written with 8 bits per
+// Encode writes m to w. Gray and paletted images are written with 8 bits per
 // pixel, opaque ones with 24, and all others with 32 bits including alpha.
 func Encode(w io.Writer, m image.Image) error {
 	b := m.Bounds()
@@ -500,14 +498,8 @@ func Encode(w io.Writer, m image.Image) error {
 	if uint64(size) > math.MaxUint32 {
 		return errors.New("bmp: image too large")
 	}
-	buf := bufs.Get().(*[]byte)
-	defer bufs.Put(buf)
-	if cap(*buf) < size {
-		*buf = make([]byte, size)
-	}
-	out := (*buf)[:size]
+	out := make([]byte, offset)
 	le := binary.LittleEndian
-	clear(out[:offset])
 	copy(out, "BM")
 	le.PutUint32(out[2:], uint32(size))
 	le.PutUint32(out[10:], uint32(offset))
@@ -527,22 +519,20 @@ func Encode(w io.Writer, m image.Image) error {
 		copy(d[56:], "BGRs") // sRGB
 	}
 	copy(d[head:], pal)
-	par.Rows(height, max(1, minWork/width), 0, func(lo, hi int) {
-		for y := lo; y < hi; y++ {
-			dst := out[offset+(height-1-y)*step:][:step]
-			src := p[y*stride:]
-			n := width * bpp / 8
-			switch bpp {
-			case 8:
-				copy(dst, src[:width])
-			case 24:
-				pix.Squeeze(dst[:n], src[:4*width], true)
-			default:
-				pix.SwapRB(dst, src[:4*width])
-			}
-			clear(dst[n:])
+	if _, err := w.Write(out); err != nil {
+		return err
+	}
+	n := width * bpp / 8
+	return rows.Write(w, height, step, 0, func(dst []byte, y int) {
+		src := p[(height-1-y)*stride:]
+		switch bpp {
+		case 8:
+			copy(dst, src[:width])
+		case 24:
+			pix.Squeeze(dst[:n], src[:4*width], true)
+		default:
+			pix.SwapRB(dst, src[:4*width])
 		}
+		clear(dst[n:])
 	})
-	_, err := w.Write(out)
-	return err
 }

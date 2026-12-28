@@ -27,7 +27,7 @@ type Frame struct {
 	Mono       bool
 	FullRange  bool
 
-	// Colour description code points from ISO/IEC 23091-2, 2 if unspecified.
+	// Color description code points from ISO/IEC 23091-2, 2 if unspecified.
 	Primaries, Transfer, Matrix int
 
 	Planes [3]Plane
@@ -69,6 +69,26 @@ func (f *Frame) New(w, h int) *Frame {
 	return &g
 }
 
+// Extend returns a copy of f with its last column and row repeated to fill a
+// larger size, and releases f.
+func (f *Frame) Extend(w, h, workers int) *Frame {
+	g := f.New(w, h)
+	for p := range f.Count() {
+		in, out := &f.Planes[p], &g.Planes[p]
+		par.Rows(out.H, 256, workers, func(lo, hi int) {
+			for y := lo; y < hi; y++ {
+				row, from := out.Row(y), in.Row(min(y, in.H-1))
+				copy(row, from)
+				for x := in.W; x < out.W; x++ {
+					row[x] = from[in.W-1]
+				}
+			}
+		})
+	}
+	f.Release()
+	return g
+}
+
 var errTile = errors.New("yuv: tiles of different kinds")
 
 // Paste copies src into f with its top left corner at (x, y), cut to fit.
@@ -94,7 +114,7 @@ func (f *Frame) Paste(src *Frame, x, y int) error {
 func (f *Frame) Subsampled() bool { return !f.Mono && f.SubX|f.SubY != 0 }
 
 // Full returns a frame with chroma at full resolution, interpolated between
-// sample centres.
+// sample centers.
 func (f *Frame) Full(workers int) *Frame {
 	if !f.Subsampled() {
 		return f

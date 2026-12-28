@@ -219,6 +219,19 @@ type run struct {
 	tok    *tokens
 	blocks int
 	bad    bool
+	// The run is expected to cover the bits [from, to), if to is not zero.
+	from, to int
+}
+
+// grow makes room for more tokens, for all of the run once enough of it has
+// been seen to predict how many that takes.
+func (u *run) grow() {
+	n := len(u.tok.t)
+	more := max(1<<14, n/2)
+	if used, left := u.r.bitPos()-u.from, u.to-u.r.bitPos(); n >= 1<<14 && used > 0 && left > 0 {
+		more = max(1<<14, int(int64(n)*int64(left)/int64(used)*9/8))
+	}
+	u.tok.t = slices.Grow(u.tok.t, more)
 }
 
 // decodeBlock appends the tokens of one block. It reports false when it finds
@@ -228,7 +241,7 @@ func (u *run) decodeBlock(s *scanInfo, q *[4][64]int32) bool {
 	sc := &s.comps[k]
 	r := &u.r
 	if cap(u.tok.t)-len(u.tok.t) < 64 {
-		u.tok.t = slices.Grow(u.tok.t, max(4096, len(u.tok.t)))
+		u.grow()
 	}
 	n0 := len(u.tok.t)
 	out := (*[64]uint32)(u.tok.t[n0 : n0+64])
@@ -519,7 +532,8 @@ func (d *decoder) parallelScan(s *scanInfo, seg []byte, q *[4][64]int32, workers
 		tok := tokenBufs.Get().(*tokens)
 		tok.t = tok.t[:0]
 		at := len(seg) / workers * i
-		parts[i] = &part{run: run{r: bitReader{p: seg, pos: at}, tok: tok}, start: at * 8}
+		until := len(seg) / workers * (i + 1)
+		parts[i] = &part{run: run{r: bitReader{p: seg, pos: at}, tok: tok, from: at * 8, to: until * 8}, start: at * 8}
 		ready[i] = make(chan struct{})
 	}
 	defer func() {
@@ -570,7 +584,7 @@ func (d *decoder) parallelScan(s *scanInfo, seg []byte, q *[4][64]int32, workers
 					break
 				}
 				if len(checks) == 0 {
-					// The neighbour never fell into step: take over its
+					// The neighbor never fell into step: take over its
 					// part and aim for the one after.
 					next++
 					stop, checks = end, nil

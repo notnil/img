@@ -14,6 +14,7 @@ import (
 	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/pix"
+	"github.com/notnil/img/internal/rows"
 )
 
 // Compression selects how strips are compressed.
@@ -31,7 +32,7 @@ const (
 // Options configures Encode. A nil pointer writes uncompressed data.
 type Options struct {
 	Compression Compression
-	// Predictor stores differences between neighbouring pixels, which helps
+	// Predictor stores differences between neighboring pixels, which helps
 	// LZW and Deflate on photographs. It is ignored otherwise and for
 	// paletted images.
 	Predictor bool
@@ -263,10 +264,10 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	} else {
 		par.Each(n, workers, func(i int) {
 			y0 := i * rps
-			rows := min(rps, s.h-y0)
-			raw := mem.Bytes.Get(rows * rowBytes)
+			n := min(rps, s.h-y0)
+			raw := mem.Bytes.Get(n * rowBytes)
 			defer mem.Bytes.Put(raw)
-			for y := range rows {
+			for y := range n {
 				row := raw[y*rowBytes : (y+1)*rowBytes]
 				s.row(row, y0+y)
 				if pred {
@@ -283,7 +284,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 			case compG4:
 				out = ccitt.EncodeGroup4(out, raw, rowBytes, s.w)
 			default:
-				for y := range rows {
+				for y := range n {
 					out = packBits(out, raw[y*rowBytes:(y+1)*rowBytes])
 				}
 			}
@@ -354,28 +355,13 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	return err
 }
 
-// write sends all rows to w without compression. They are converted in pieces
-// that stay in the processor cache.
+// write sends all rows to w without compression.
 func (s *source) write(w io.Writer, rowBytes, workers int) error {
 	if s.direct != nil && s.stride == rowBytes {
 		_, err := w.Write(s.direct[:rowBytes*s.h])
 		return err
 	}
-	step := max(1, 1<<20/rowBytes)
-	buf := mem.Bytes.Get(min(step, s.h) * rowBytes)
-	defer mem.Bytes.Put(buf)
-	for y0 := 0; y0 < s.h; y0 += step {
-		n := min(step, s.h-y0)
-		par.Rows(n, 1+(1<<17)/rowBytes, workers, func(lo, hi int) {
-			for y := lo; y < hi; y++ {
-				s.row(buf[y*rowBytes:(y+1)*rowBytes], y0+y)
-			}
-		})
-		if _, err := w.Write(buf[:n*rowBytes]); err != nil {
-			return err
-		}
-	}
-	return nil
+	return rows.Write(w, s.h, rowBytes, workers, s.row)
 }
 
 type entry struct {

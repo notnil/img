@@ -34,6 +34,9 @@ func TestPool(t *testing.T) {
 		}
 		p.Put(s)
 	}
+	if raceEnabled {
+		return // then sync.Pool drops things at random
+	}
 	big := p.Get(1 << 20)
 	p.Put(big)
 	if a := testing.AllocsPerRun(100, func() { p.Put(p.Get(1<<20 - 5)) }); a > 0.5 {

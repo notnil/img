@@ -18,15 +18,15 @@ const DefaultQuality = 60
 // default quality.
 type Options struct {
 	// Lossless keeps every pixel of images with up to eight bits per channel,
-	// including the colour of transparent ones. Deeper images are first
+	// including the color of transparent ones. Deeper images are first
 	// reduced to ten bits.
 	Lossless bool
 	// Quality of lossy compression ranges from 1 to 100, on the scale that
 	// libavif uses; 0 means DefaultQuality.
 	Quality int
-	// AlphaQuality is the quality of the opacity; 0 means that of the colour.
+	// AlphaQuality is the quality of the opacity; 0 means that of the color.
 	AlphaQuality int
-	// FullChroma keeps colour at full resolution instead of halving it.
+	// FullChroma keeps color at full resolution instead of halving it.
 	FullChroma bool
 	// Effort trades speed for size, from 1 (fast) to 3 (best); 0 means 2.
 	Effort int
@@ -67,7 +67,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	if b.Dx() < 1 || b.Dy() < 1 || b.Dx() > 65536 || b.Dy() > 65536 {
 		return errors.New("avif: image size out of range")
 	}
-	colour, alpha := yuv.FromImage(m, yuv.Layout{Exact: opt.Lossless, Full: opt.FullChroma, Workers: opt.Workers})
+	frame, alpha := yuv.FromImage(m, yuv.Layout{Exact: opt.Lossless, Full: opt.FullChroma, Workers: opt.Workers})
 	code := func(f *yuv.Frame, quality int) (*bmff.Picture, error) {
 		q := 0
 		if !opt.Lossless {
@@ -84,7 +84,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 			Primaries: f.Primaries, Transfer: f.Transfer, Matrix: f.Matrix, FullRange: f.FullRange,
 		}, nil
 	}
-	pic, err := code(colour, opt.Quality)
+	pic, err := code(frame, opt.Quality)
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 		}
 	}
 	profile := "MA1B"
-	if !colour.Mono && colour.SubX == 0 {
+	if !frame.Mono && frame.SubX == 0 {
 		profile = "MA1A"
 	}
 	err = bmff.Write(w, "avif", []string{"avif", "mif1", "miaf", profile}, *pic, mask)

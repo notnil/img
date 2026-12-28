@@ -71,8 +71,8 @@ const (
 )
 
 // Encode codes a frame as one intra picture. It returns the content of an hvcC
-// box and the slice after its size in four bytes, and releases the frame. Frames with subsampled
-// chroma must have an even size.
+// box and the slice after its size in four bytes, and releases the frame. Frames with
+// subsampled chroma must have an even size.
 func Encode(f *yuv.Frame, o EncodeOptions) (config, data []byte, err error) {
 	e, err := newEncoder(f, o)
 	if err != nil {
@@ -124,9 +124,8 @@ func newEncoder(f *yuv.Frame, o EncodeOptions) (*encoder, error) {
 	e.seg = &segment{sliceHeader: h}
 
 	n := s.ctbW * s.ctbH
-	shape := *f
 	e.picture = &picture{
-		sps: s, pps: p, frame: shape.New(s.w, s.h),
+		sps: s, pps: p,
 		slices: make([]*sliceHeader, n), w4: s.w >> 2, w8: s.w >> 3,
 		params: make([]saoParams, n), rows: make([]progress, s.ctbH),
 	}
@@ -157,20 +156,11 @@ func newEncoder(f *yuv.Frame, o EncodeOptions) (*encoder, error) {
 		}
 	}
 
-	// Copy the picture and repeat its borders.
-	dst := e.frame.New(s.w, s.h)
-	for c := range f.Count() {
-		in, out := &f.Planes[c], &dst.Planes[c]
-		par.Rows(out.H, 256, e.workers, func(lo, hi int) {
-			for y := lo; y < hi; y++ {
-				row := out.Row(y)
-				copy(row, in.Row(min(y, in.H-1)))
-				spread(row[in.W:], row[in.W-1])
-			}
-		})
-		e.src[c] = *out
+	if f.W != s.w || f.H != s.h {
+		f = f.Extend(s.w, s.h, e.workers)
 	}
-	f.Release()
+	copy(e.src[:], f.Planes[:f.Count()])
+	e.frame = f.New(s.w, s.h)
 	e.targets = make([]int8, n)
 	for i := range e.targets {
 		e.targets[i] = int8(o.QP)

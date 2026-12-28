@@ -125,7 +125,8 @@ func (e *edge) apply(f filterParam, strong bool) bool {
 	// All-ones where the pixel must be left alone.
 	off := flat.Greater(archsimd.BroadcastInt16x16(int16(f.ilimit))).ToInt16x16().
 		Or(step.Greater(archsimd.BroadcastInt16x16(2*limit + 1)).ToInt16x16())
-	if off.Equal(archsimd.BroadcastInt16x16(-1)).ToBits() == 0xFFFF {
+	// The 16-bit mask has no ToBits without AVX-512.
+	if off.AsInt32x8().Equal(archsimd.BroadcastInt32x8(-1)).ToBits() == 0xFF {
 		return false
 	}
 	hev := near.Greater(archsimd.BroadcastInt16x16(int16(f.hev))).ToInt16x16()

@@ -1,41 +1,73 @@
 package webp
 
-// inverse undoes the transforms for rows lo to hi-1 of raw, which is w pixels
-// wide, writing the result to out.
-func (d *llDecoder) inverse(out, raw []uint32, w, lo, hi int) {
-	if lo >= hi {
+// target returns where pixels of a width of w go before a palette, if there is
+// one, widens the rows.
+func (d *llDecoder) target(out []uint32, w int) []uint32 {
+	if w == d.w {
+		return out
+	}
+	return d.argb
+}
+
+// alone counts the transforms, from the last one, that treat every pixel alone.
+func (d *llDecoder) alone() (n int) {
+	for n < len(d.trans) {
+		if k := d.trans[len(d.trans)-1-n].kind; k != transGreen && k != transColor {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// inverseAlone copies rows lo to hi-1 of raw, which is w pixels wide, to where
+// the transforms work on them, and undoes the first ones. raw itself is still
+// needed for back references.
+func (d *llDecoder) inverseAlone(out, raw []uint32, w, lo, hi int) {
+	last := len(d.trans) - 1
+	if d.trans[last].kind == transPalette {
 		return
 	}
-	last := len(d.trans) - 1
-	cur, cw := raw, w
-	if d.trans[last].kind != transPalette {
-		// Work in place on a copy: raw is still needed for back references.
-		if w == d.w {
-			cur = out
-		} else {
-			if d.argb == nil {
-				d.argb = make([]uint32, w*d.h)
-			}
-			cur = d.argb
-		}
+	if w != d.w && d.argb == nil {
+		d.argb = make([]uint32, w*d.h)
+	}
+	cur := d.target(out, w)
+	n := d.alone()
+	if n == 0 {
 		copy(cur[lo*w:hi*w], raw[lo*w:hi*w])
 	}
-	for i := last; i >= 0; i-- {
+	for y := lo; y < hi && n > 0; y++ {
+		row := cur[y*w : (y+1)*w]
+		copy(row, raw[y*w:])
+		for i := last; i > last-n; i-- {
+			d.inversePixels(&d.trans[i], row, y)
+		}
+	}
+}
+
+func (d *llDecoder) inversePixels(t *transform, row []uint32, y int) {
+	if t.kind == transGreen {
+		addGreen(row)
+		return
+	}
+	tw := subSize(len(row), t.bits)
+	for _, c := range t.data[y>>t.bits*tw:][:tw] {
+		n := min(len(row), 1<<t.bits)
+		addColor(row[:n], c)
+		row = row[n:]
+	}
+}
+
+// inverseRest undoes the other transforms and writes the result to out.
+func (d *llDecoder) inverseRest(out, raw []uint32, w, lo, hi int) {
+	cur, cw := raw, w
+	last := len(d.trans) - 1
+	if d.trans[last].kind != transPalette {
+		cur = d.target(out, w)
+	}
+	for i := last - d.alone(); i >= 0; i-- {
 		t := &d.trans[i]
 		switch t.kind {
-		case transGreen:
-			addGreen(cur[lo*cw : hi*cw])
-		case transColor:
-			tw := subSize(cw, t.bits)
-			for y := lo; y < hi; y++ {
-				codes := t.data[y>>t.bits*tw:][:tw]
-				row := cur[y*cw : (y+1)*cw]
-				for _, c := range codes {
-					n := min(len(row), 1<<t.bits)
-					addColor(row[:n], c)
-					row = row[n:]
-				}
-			}
 		case transPredictor:
 			d.predictRows(t, cur, cw, lo, hi, i > 0)
 		case transPalette:
@@ -45,6 +77,10 @@ func (d *llDecoder) inverse(out, raw []uint32, w, lo, hi int) {
 				expandPalette(dst, src, t)
 			}
 			cur, cw = out, ow
+		default:
+			for y := lo; y < hi; y++ {
+				d.inversePixels(t, cur[y*cw:(y+1)*cw], y)
+			}
 		}
 	}
 }

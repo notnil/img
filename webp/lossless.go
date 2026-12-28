@@ -168,35 +168,57 @@ func (d *llDecoder) decode(out []uint32) error {
 	if d.w*d.h < pipelineMin || par.Workers(0) == 1 {
 		done := 0
 		return d.image(raw, w, d.h, true, func(rows int) {
-			d.inverse(out, raw, w, done, rows)
+			d.inverseAlone(out, raw, w, done, rows)
+			d.inverseRest(out, raw, w, done, rows)
 			done = rows
 		})
 	}
-	ready := make(chan int, d.h+1)
+	// The transforms that treat every pixel alone get a goroutine of their own,
+	// ahead of the one for the rest.
+	decoded, alone := newRowQueue(d.h), newRowQueue(d.h)
 	finished := make(chan struct{})
 	go func() {
-		defer close(finished)
-		done := 0
-		for rows := range ready {
-			// Catch up with everything decoded so far.
-			for more := true; more; {
-				select {
-				case r, ok := <-ready:
-					if more = ok; ok {
-						rows = r
-					}
-				default:
-					more = false
-				}
-			}
-			d.inverse(out, raw, w, done, rows)
-			done = rows
-		}
+		decoded.each(func(lo, hi int) {
+			d.inverseAlone(out, raw, w, lo, hi)
+			alone.rows <- hi
+		})
+		close(alone.rows)
 	}()
-	err := d.image(raw, w, d.h, true, func(rows int) { ready <- rows })
-	close(ready)
+	go func() {
+		alone.each(func(lo, hi int) { d.inverseRest(out, raw, w, lo, hi) })
+		close(finished)
+	}()
+	err := d.image(raw, w, d.h, true, func(rows int) { decoded.rows <- rows })
+	close(decoded.rows)
 	<-finished
 	return err
+}
+
+// A rowQueue tells how many rows are done.
+type rowQueue struct{ rows chan int }
+
+func newRowQueue(h int) rowQueue { return rowQueue{make(chan int, h+1)} }
+
+// each calls fn with new rows until the queue is closed, with as many at once
+// as there are.
+func (q rowQueue) each(fn func(lo, hi int)) {
+	done := 0
+	for rows := range q.rows {
+		for more := true; more; {
+			select {
+			case r, ok := <-q.rows:
+				if more = ok; ok {
+					rows = r
+				}
+			default:
+				more = false
+			}
+		}
+		if rows > done {
+			fn(done, rows)
+			done = rows
+		}
+	}
 }
 
 func subSize(n, bits int) int { return (n + 1<<bits - 1) >> bits }

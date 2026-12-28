@@ -200,7 +200,7 @@ func CompressChunk(dst, data []byte, start int, level Level, final bool) []byte 
 	case Fast:
 		c.greedy(data, start, final)
 	case Default:
-		c.lazy(data, start, final, 12, 32, 16)
+		c.lazy(data, start, final, 12, 258, 32)
 	default:
 		c.optimal(data, start, final)
 	}
@@ -365,7 +365,7 @@ func (c *compressor) insert(p unsafe.Pointer, i int) int {
 
 // search walks the hash chain from cand and returns the match with the highest
 // gain over plain literals, in cost units, along with that gain.
-func (c *compressor) search(data []byte, i, cand, depth, nice int) (best, dist, gain int) {
+func (c *compressor) search(data []byte, i, cand, depth, nice int) (best, dist, gain, left int) {
 	p := unsafe.Pointer(unsafe.SliceData(data))
 	limit := min(maxMatch, len(data)-i)
 	low := max(0, i-windowSize)
@@ -392,7 +392,7 @@ func (c *compressor) search(data []byte, i, cand, depth, nice int) (best, dist, 
 		}
 		cand = next
 	}
-	return best, dist, gain
+	return best, dist, gain, depth
 }
 
 func (c *compressor) lit(b byte) {
@@ -414,6 +414,10 @@ func (c *compressor) lazy(data []byte, i int, final bool, depth, nice, lazyLimit
 	blockStart := i
 	limit := n - 8
 	misses := 0
+	// Data that matches is cheap to parse. The time saved goes to deeper
+	// searches where a match ends.
+	const maxExtra = 128
+	credit := 0
 	pl, pd, pg := 0, 0, 0 // match pending from the previous position
 	for i <= limit {
 		if pl == 0 && (len(c.tokens) >= blockTokens-2 || split.shouldEnd(len(c.tokens))) {
@@ -428,7 +432,10 @@ func (c *compressor) lazy(data []byte, i int, final bool, depth, nice, lazyLimit
 			if pl >= 8 || misses > 512 {
 				dep >>= 2
 			}
-			l, d, g = c.search(data, i, cand, dep, nice)
+			extra := min(credit, maxExtra)
+			var left int
+			l, d, g, left = c.search(data, i, cand, dep+extra, nice)
+			credit -= max(0, extra-left)
 			if l == 0 && pl == 0 {
 				v := load32p(p, i)
 				h := hash3(v)
@@ -457,6 +464,7 @@ func (c *compressor) lazy(data []byte, i int, final bool, depth, nice, lazyLimit
 				c.insert(p, j)
 			}
 			i = end
+			credit += pl / 4
 			pl = 0
 			misses = 0
 			continue
@@ -476,6 +484,7 @@ func (c *compressor) lazy(data []byte, i int, final bool, depth, nice, lazyLimit
 				c.insert(p, j)
 			}
 			i = end
+			credit += l / 4
 			misses = 0
 			continue
 		}

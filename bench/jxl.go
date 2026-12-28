@@ -9,7 +9,15 @@ import (
 )
 
 func init() {
-	register(codec{format: "jxl", lib: "notnil/img", ours: true, decode: jxl.Decode})
+	ours := func(o jxl.Options) func(io.Writer, image.Image) error {
+		return func(w io.Writer, m image.Image) error { return jxl.Encode(w, m, &o) }
+	}
+	register(codec{format: "jxl", lib: "notnil/img", ours: true, decode: jxl.Decode, encoders: []encoder{
+		{name: "q90", lossy: true, fn: ours(jxl.Options{Quality: 90})},
+		{name: "lossless", fn: ours(jxl.Options{Lossless: true})},
+		{name: "lossless fast", fn: ours(jxl.Options{Lossless: true, Effort: 1})},
+		{name: "lossless best", fn: ours(jxl.Options{Lossless: true, Effort: 3})},
+	}})
 	gen := func(o gjxl.EncodeOptions) func(io.Writer, image.Image) error {
 		return func(w io.Writer, m image.Image) error { return gjxl.Encode(w, m, o) }
 	}

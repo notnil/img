@@ -7,8 +7,8 @@
 // Opaque images come back as *image.RGBA or *image.Gray, others as
 // *image.NRGBA, or *image.RGBA when the file has premultiplied colors. The
 // types with 16 bits take over for more than eight bits per sample. Samples
-// are in the color space of the file, which is not always sRGB. Lossy files with an ICC profile are the exception, as
-// those are converted to sRGB instead.
+// are in the color space of the file, which is not always sRGB. Lossy files
+// with an ICC profile are the exception, as those are converted to sRGB.
 package jxl
 
 import (

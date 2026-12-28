@@ -42,6 +42,9 @@ type bitReader struct {
 	pos  int
 	buf  uint64
 	n    uint
+	// Goroutines read sections side by side, so readers must not share a cache
+	// line.
+	_ [128]byte
 }
 
 // refill makes at least 56 bits available.

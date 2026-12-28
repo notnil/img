@@ -807,6 +807,7 @@ type weighted struct {
 	curE, preE []int32     // error of the mix, from one pixel to the left
 	each       [4]int64
 	mix        int64
+	scaled     [4][64]uint32 // weights divided by 1 to 64
 }
 
 var reciprocal = func() (t [64]uint32) {
@@ -818,6 +819,11 @@ var reciprocal = func() (t [64]uint32) {
 
 func (s *weighted) start(h *weightedHeader, w int) {
 	s.header, s.width = *h, w
+	for i := range s.scaled {
+		for k, v := range reciprocal {
+			s.scaled[i][k] = h.w[i] * v
+		}
+	}
 	if cap(s.cur) < w+1 {
 		s.cur, s.prev = make([][4]uint32, w+1), make([][4]uint32, w+1)
 		s.curE, s.preE = make([]int32, w+1), make([]int32, w+1)
@@ -829,9 +835,9 @@ func (s *weighted) start(h *weightedHeader, w int) {
 	clear(s.preE)
 }
 
-func errorWeight(e, w uint32) uint32 {
-	shift := uint(max(bits.Len64(uint64(e)+1)-6, 0)) & 31
-	return 4 + w*reciprocal[e>>shift&63]>>shift
+func errorWeight(e uint32, scaled *[64]uint32) uint32 {
+	shift := uint(bits.Len32((e+1)>>6)) & 31
+	return 4 + scaled[e>>shift&63]>>shift
 }
 
 // predict gives the prediction for column x and the property for contexts.
@@ -844,24 +850,31 @@ func (s *weighted) predict(x int, north, west, neast, nwest, nnorth int32) (int6
 	}
 	east, left := min(x+1, s.width-1), max(x-1, 0)
 	en, ee, ew := &s.prev[x], &s.prev[east], &s.prev[left]
-	h := &s.header
-	w0 := errorWeight(en[0]+ee[0]+ew[0], h.w[0])
-	w1 := errorWeight(en[1]+ee[1]+ew[1], h.w[1])
-	w2 := errorWeight(en[2]+ee[2]+ew[2], h.w[2])
-	w3 := errorWeight(en[3]+ee[3]+ew[3], h.w[3])
+	w0 := errorWeight(en[0]+ee[0]+ew[0], &s.scaled[0])
+	w1 := errorWeight(en[1]+ee[1]+ew[1], &s.scaled[1])
+	w2 := errorWeight(en[2]+ee[2]+ew[2], &s.scaled[2])
+	w3 := errorWeight(en[3]+ee[3]+ew[3], &s.scaled[3])
 
 	tw := int64(s.curE[x])
 	tn, tnw, tne := int64(s.preE[x+1]), int64(s.preE[left+1]), int64(s.preE[east+1])
+	// The one furthest from zero, the first of equals. These become
+	// conditional moves, as branches would be hard to predict.
 	prop, top := tw, max(tw, -tw)
-	if a := max(tn, -tn); a > top {
-		prop, top = tn, a
+	a := max(tn, -tn)
+	if a > top {
+		prop = tn
 	}
-	if a := max(tnw, -tnw); a > top {
-		prop, top = tnw, a
+	top = max(top, a)
+	a = max(tnw, -tnw)
+	if a > top {
+		prop = tnw
 	}
-	if a := max(tne, -tne); a > top {
+	top = max(top, a)
+	a = max(tne, -tne)
+	if a > top {
 		prop = tne
 	}
+	h := &s.header
 	n, w, ne := int64(north)<<3, int64(west)<<3, int64(neast)<<3
 	nw, nn := int64(nwest)<<3, int64(nnorth)<<3
 	p0 := w + ne - n
@@ -875,8 +888,9 @@ func (s *weighted) predict(x int, north, west, neast, nwest, nnorth int32) (int6
 	sum := w0 + w1 + w2 + w3
 	mix := int64(sum>>1) - 1 + p0*int64(w0) + p1*int64(w1) + p2*int64(w2) + p3*int64(w3)
 	mix = mix * int64(reciprocal[(sum-1)&63]) >> 24
+	within := max(min(w, ne, n), min(max(w, ne, n), mix))
 	if (tn^tw)|(tn^tnw) <= 0 {
-		mix = max(min(w, ne, n), min(max(w, ne, n), mix))
+		mix = within
 	}
 	s.mix = mix
 	return (mix + 3) >> 3, int32(prop)
@@ -886,12 +900,14 @@ func (s *weighted) update(x int, v int32) {
 	p := int64(v) << 3
 	s.curE[x+1] = int32(s.mix - p)
 	c, n := &s.cur[x], &s.prev[x+1]
-	for i, e := range s.each {
-		d := e - p
-		k := uint32((max(d, -d) + 3) >> 3)
-		c[i] = k
-		n[i] += k
-	}
+	d0, d1, d2, d3 := s.each[0]-p, s.each[1]-p, s.each[2]-p, s.each[3]-p
+	k0, k1 := uint32((max(d0, -d0)+3)>>3), uint32((max(d1, -d1)+3)>>3)
+	k2, k3 := uint32((max(d2, -d2)+3)>>3), uint32((max(d3, -d3)+3)>>3)
+	c[0], c[1], c[2], c[3] = k0, k1, k2, k3
+	n[0] += k0
+	n[1] += k1
+	n[2] += k2
+	n[3] += k3
 }
 
 // undo reverses the transforms.

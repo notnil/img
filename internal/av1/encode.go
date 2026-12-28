@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -80,7 +81,8 @@ type encoder struct {
 var errSize = errors.New("av1: picture is too large")
 
 // Encode codes a frame as a sequence header and a key frame. It returns the
-// open bitstream units and, on its own, the sequence header unit.
+// open bitstream units and, on its own, the sequence header unit. It releases
+// the frame.
 func Encode(f *Frame, o EncodeOptions) (data, seq []byte, err error) {
 	if f.W < 1 || f.H < 1 || f.W > 65536 || f.H > 65536 || int64(f.W)*int64(f.H) > maxSamples {
 		return nil, nil, errSize
@@ -118,7 +120,7 @@ func Encode(f *Frame, o EncodeOptions) (data, seq []byte, err error) {
 	d.w64, d.h64 = (d.bw+15)>>4, (d.bh+15)>>4
 	e := &encoder{d: d, planes: f.Count(), opt: efforts[clip(o.Effort, 1, 3)]}
 	e.load(f)
-	e.cells = make([]cell, d.bw*d.bh)
+	e.cells = cellPool.Zeroed(d.bw * d.bh)
 	dq := &dqTbl[(s.bitDepth-8)/2][o.Q]
 	for p := range e.quant {
 		e.quant[p] = newQuantizer(dq[0], dq[1])
@@ -129,9 +131,9 @@ func Encode(f *Frame, o EncodeOptions) (data, seq []byte, err error) {
 
 	if o.Q > 0 {
 		d.coded = make([]bool, d.bw/2*(d.bh/2))
-		d.lf[0] = make([]uint8, d.bw*d.bh)
+		d.lf[0] = mem.Bytes.Zeroed(d.bw * d.bh)
 		if e.planes > 1 {
-			d.lf[1] = make([]uint8, d.bw>>d.sx*(d.bh>>d.sy))
+			d.lf[1] = mem.Bytes.Zeroed(d.bw >> d.sx * (d.bh >> d.sy))
 		}
 	}
 	outs := e.search()
@@ -139,6 +141,13 @@ func Encode(f *Frame, o EncodeOptions) (data, seq []byte, err error) {
 		e.chooseFilters()
 	}
 	tiles := make([][]byte, h.tileCols*h.tileRows)
+	for p := range e.planes {
+		mem.Uint16.Put(e.src[p].Pix)
+		mem.Uint16.Put(d.pl[p].Pix)
+	}
+	mem.Bytes.Put(d.lf[0])
+	mem.Bytes.Put(d.lf[1])
+	cellPool.Put(e.cells)
 	par.Each(len(tiles), d.workers, func(i int) { tiles[i] = e.writeTile(i, outs) })
 
 	seq = appendUnit(nil, obuSequence, s.marshal())
@@ -150,14 +159,22 @@ func Encode(f *Frame, o EncodeOptions) (data, seq []byte, err error) {
 		fh.align()
 	}
 	body := fh.b
+	size := len(body)
+	for _, t := range tiles {
+		size += len(t) + 4
+	}
+	body = append(mem.Bytes.Get(size)[:0], body...)
 	for i, t := range tiles {
 		if i < len(tiles)-1 {
 			n := len(t) - 1
 			body = append(body, byte(n), byte(n>>8), byte(n>>16), byte(n>>24))
 		}
 		body = append(body, t...)
+		mem.Bytes.Put(t)
 	}
-	return appendUnit(append([]byte(nil), seq...), obuFrame, body), seq, nil
+	data = appendUnit(append(mem.Bytes.Get(size + len(seq) + 16)[:0], seq...), obuFrame, body)
+	mem.Bytes.Put(body)
+	return data, seq, nil
 }
 
 const lambdaScale = 0.12
@@ -181,6 +198,7 @@ func (e *encoder) load(f *Frame) {
 			}
 		})
 	}
+	f.Release()
 }
 
 // layTiles splits the picture into as few tiles as the format allows.
@@ -269,11 +287,11 @@ func (e *encoder) search() [][]encOutput {
 					w.startRow(y)
 				}
 				s.c.update(w.cdf, e.lambda, d.sx, d.sy)
-				s.out = encOutput{}
+				s.out.reset()
 				s.region(bl64x64, w.x0+col*16, y, hasTR, float32(math.Inf(1)))
 				w.in, w.at = &s.out, encMark{}
 				w.superblock(w.x0+col*16, y, 0)
-				outs[j.tile][j.row*cols+col] = s.out
+				outs[j.tile][j.row*cols+col] = s.out.keep()
 				if col == min(1, cols-1) {
 					j.cdfs[j.row+1] = *w.cdf
 				}
@@ -308,6 +326,7 @@ func (e *encoder) writeTile(i int, outs [][]encOutput) []byte {
 				cdef = 0
 			}
 			w.superblock(x, y, cdef)
+			outs[i][k].release()
 			k++
 		}
 	}

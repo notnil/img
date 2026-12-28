@@ -1,6 +1,10 @@
 package av1
 
-import "math/bits"
+import (
+	"math/bits"
+
+	"github.com/notnil/img/internal/mem"
+)
 
 // symEncoder is the AV1 arithmetic encoder. Output words may hold a carry
 // until finish resolves them.
@@ -10,6 +14,14 @@ type symEncoder struct {
 	cnt int32
 	dry bool // only adapt the distributions
 	out []uint16
+}
+
+// grow makes room for more output words.
+func (e *symEncoder) grow() {
+	g := mem.Uint16.Get(2*len(e.out) + 4096)[:len(e.out)]
+	copy(g, e.out)
+	mem.Uint16.Put(e.out)
+	e.out = g
 }
 
 func (e *symEncoder) init() { *e = symEncoder{rng: 0x8000, cnt: -9, out: e.out[:0]} }
@@ -26,6 +38,9 @@ func (e *symEncoder) norm(low uint64, rng uint32) {
 
 // flush moves whole bytes out of the window, which holds 25+cnt bits.
 func (e *symEncoder) flush() {
+	if cap(e.out)-len(e.out) < 8 {
+		e.grow()
+	}
 	for e.cnt >= 0 {
 		c := uint(e.cnt+16) & 63
 		e.out = append(e.out, uint16(e.low>>c))
@@ -42,13 +57,15 @@ func (e *symEncoder) finish() []byte {
 		e.out = append(e.out, uint16(v>>c))
 		v &= 1<<c - 1
 	}
-	b := make([]byte, len(e.out))
+	b := mem.Bytes.Get(len(e.out)) // the caller recycles it
 	carry := uint32(0)
 	for i := len(b) - 1; i >= 0; i-- {
 		carry += uint32(e.out[i])
 		b[i] = byte(carry)
 		carry >>= 8
 	}
+	mem.Uint16.Put(e.out)
+	e.out = nil
 	return b
 }
 

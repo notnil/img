@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/notnil/img/internal/diff"
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -35,9 +36,12 @@ func (e *encoder) chooseDeblocking() {
 		d.lim[i] = limitsOf(i, 0, d.s.bitDepth)
 	}
 	trial := *d
+	// The memory for trials serves chooseCDEF later.
 	for p := range e.planes {
-		trial.pl[p].Pix = make([]uint16, len(d.pl[p].Pix))
+		d.cdefPl[p] = d.pl[p]
+		d.cdefPl[p].Pix = mem.Uint16.Get(len(d.pl[p].Pix))
 	}
+	trial.pl = d.cdefPl
 	hdr := *h
 	trial.h = &hdr
 	measure := func(p, level int) int64 {
@@ -124,16 +128,26 @@ func (e *encoder) chooseCDEF() {
 	d, h := e.d, e.d.h
 	n := d.w64 * d.h64
 	h.cdefDamping = clip(3+h.qidx>>6, 3, 6)
-	for p := range e.planes {
-		d.cdefPl[p] = d.pl[p]
-		d.cdefPl[p].Pix = make([]uint16, len(d.pl[p].Pix))
-	}
+	defer func() {
+		for p := range e.planes {
+			mem.Uint16.Put(d.cdefPl[p].Pix)
+		}
+	}()
 	// cost returns the error of luma and chroma in a block after filtering.
 	cost := func(tmp *cdefBlock, i, ys, cs int) (sums [2]int64) {
 		sx, sy := i%d.w64, i/d.w64
 		out := &d.cdefPl
 		if ys|cs != 0 {
-			d.cdefBlocks(tmp, sx, sy, ys, cs)
+			// The filter passes over blocks that it does not change.
+			for p := range e.planes {
+				pl, bx, by := &d.pl[p], subOf(p, d.sx), subOf(p, d.sy)
+				for y := sy * 64 >> by; y < min((sy+1)*64, d.bh*4)>>by; y++ {
+					o := y * pl.Stride
+					copy(d.cdefPl[p].Pix[o+sx*64>>bx:][:min(64, d.bw*4-sx*64)>>bx], pl.Pix[o+sx*64>>bx:])
+				}
+			}
+			w := cdefWork{src: d.pl, dst: d.cdefPl}
+			d.cdefBlocks(&w, tmp, sx, sy, ys, cs)
 		}
 		for y := sy * 16; y < min((sy+1)*16, d.bh); y += 2 {
 			for x := sx * 16; x < min((sx+1)*16, d.bw); x += 2 {

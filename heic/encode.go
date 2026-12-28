@@ -7,6 +7,7 @@ import (
 
 	"github.com/notnil/img/internal/bmff"
 	"github.com/notnil/img/internal/hevc"
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/yuv"
 )
 
@@ -91,7 +92,11 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	if colour.Subsampled() && colour.BitDepth == 8 {
 		brand = "heic"
 	}
-	_, err = w.Write(bmff.Write(brand, []string{"mif1", "miaf", brand}, *pic, mask))
+	err = bmff.Write(w, brand, []string{"mif1", "miaf", brand}, *pic, mask)
+	mem.Bytes.Put(pic.Data)
+	if mask != nil {
+		mem.Bytes.Put(mask.Data)
+	}
 	return err
 }
 
@@ -111,5 +116,6 @@ func padded(f *yuv.Frame, pad [2]int) *yuv.Frame {
 			}
 		}
 	}
+	f.Release()
 	return g
 }

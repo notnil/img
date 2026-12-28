@@ -1,5 +1,7 @@
 package hevc
 
+import "sync"
+
 const (
 	modePlanar = 0
 	modeDC     = 1
@@ -40,7 +42,24 @@ type worker struct {
 	inputs lanesBuf
 }
 
-func newWorker(p *picture) *worker { return &worker{picture: p} }
+// Workers are large, so they serve one picture after another.
+var workers sync.Pool
+
+func newWorker(p *picture) *worker {
+	w, _ := workers.Get().(*worker)
+	if w == nil {
+		w = new(worker)
+	}
+	w.picture = p
+	return w
+}
+
+func (w *worker) release() {
+	w.arith = arith{}
+	w.picture, w.seg = nil, nil
+	w.bypassed, w.deltaCoded, w.adjCoded, w.adj = false, false, false, [3]int{}
+	workers.Put(w)
+}
 
 // span decodes one substream.
 func (w *worker) span(sp span) bool {

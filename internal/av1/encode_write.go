@@ -1,6 +1,10 @@
 package av1
 
-import "math/bits"
+import (
+	"math/bits"
+
+	"github.com/notnil/img/internal/mem"
+)
 
 // encTx is a quantized transform block.
 type encTx struct {
@@ -18,6 +22,34 @@ type encOutput struct {
 
 func (o *encOutput) reset() {
 	o.parts, o.blocks, o.tx, o.levels = o.parts[:0], o.blocks[:0], o.tx[:0], o.levels[:0]
+}
+
+// Decisions wait for the filters to be chosen, in recycled memory.
+var (
+	blockPool mem.Pool[block]
+	encTxPool mem.Pool[encTx]
+	cellPool  mem.Pool[cell]
+)
+
+// keep returns a copy that takes no more room than it needs.
+func (o *encOutput) keep() (c encOutput) {
+	c.parts = mem.Bytes.Get(len(o.parts))
+	copy(c.parts, o.parts)
+	c.blocks = blockPool.Get(len(o.blocks))
+	copy(c.blocks, o.blocks)
+	c.tx = encTxPool.Get(len(o.tx))
+	copy(c.tx, o.tx)
+	c.levels = mem.Int32.Get(len(o.levels))
+	copy(c.levels, o.levels)
+	return c
+}
+
+func (o *encOutput) release() {
+	mem.Bytes.Put(o.parts)
+	blockPool.Put(o.blocks)
+	encTxPool.Put(o.tx)
+	mem.Int32.Put(o.levels)
+	*o = encOutput{}
 }
 
 type encMark struct{ parts, blocks, tx, levels int }

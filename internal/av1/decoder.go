@@ -4,6 +4,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -247,7 +248,7 @@ func (h *frameHeader) tileGroup(tiles [][]byte, data []byte) ([][]byte, error) {
 
 func newPlane(w, h, padW, padH int) Plane {
 	st := (padW + 31) &^ 31
-	return Plane{Pix: make([]uint16, st*padH+32), Stride: st, W: w, H: h}
+	return Plane{Pix: mem.Uint16.Zeroed(st*padH + 32), Stride: st, W: w, H: h}
 }
 
 func decodeFrame(s *seqHeader, h *frameHeader, tiles [][]byte, o Options) (*Frame, error) {
@@ -307,9 +308,9 @@ func decodeFrame(s *seqHeader, h *frameHeader, tiles [][]byte, o Options) (*Fram
 	}
 	deblock := h.lfLevel[0]|h.lfLevel[1] != 0
 	if deblock {
-		d.lf[0] = make([]uint8, d.bw*d.bh)
+		d.lf[0] = mem.Bytes.Zeroed(d.bw * d.bh)
 		if planes > 1 {
-			d.lf[1] = make([]uint8, d.bw>>d.sx*(d.bh>>d.sy))
+			d.lf[1] = mem.Bytes.Zeroed(d.bw >> d.sx * (d.bh >> d.sy))
 		}
 		vary := h.deltaLF
 		for i := range h.seg {
@@ -341,45 +342,44 @@ func decodeFrame(s *seqHeader, h *frameHeader, tiles [][]byte, o Options) (*Fram
 			}
 		}
 	}
-	below := d.pl
-	if cdef {
-		d.cdefPl = alloc(h.w)
+	mem.Bytes.Put(d.lf[0])
+	mem.Bytes.Put(d.lf[1])
+	free := func(pl [3]Plane) {
+		for p := range pl {
+			mem.Uint16.Put(pl[p].Pix)
+		}
+	}
+	up := func(from [3]Plane) [3]Plane {
+		to := alloc(h.upW)
 		for p := range planes {
-			src, dst := &d.pl[p], &d.cdefPl[p]
-			par.Rows(len(src.Pix), 1<<18, d.workers, func(lo, hi int) { copy(dst.Pix[lo:hi], src.Pix[lo:hi]) })
+			upscale(&to[p], &from[p], from[p].W, d.bw*4>>subOf(p, d.sx), d.maxv, d.workers)
 		}
-		par.Each(d.h64, d.workers, d.cdefRow)
-		d.pl = d.cdefPl
+		return to
 	}
-	if h.w != h.upW {
-		same := !cdef
-		up := func(from [3]Plane) [3]Plane {
-			to := alloc(h.upW)
-			for p := range planes {
-				sx := 0
-				if p > 0 {
-					sx = d.sx
-				}
-				upscale(&to[p], &from[p], from[p].W, d.bw*4>>sx, d.maxv, d.workers)
-			}
-			return to
-		}
-		d.pl = up(d.pl)
-		if same || !d.restore {
-			below = d.pl
-		} else {
-			below = up(below)
-		}
-	}
+	scaled := h.w != h.upW
+	var edges [3][]uint16
 	if d.restore {
-		out := d.pl
-		for p := range planes {
-			if h.lrType[p] != restoreNone {
-				out[p].Pix = make([]uint16, len(d.pl[p].Pix))
-				d.restorePlane(p, &out[p], &d.pl[p], &below[p])
-			}
+		if scaled {
+			full := up(d.pl)
+			edges = d.stripeEdges(&full)
+			free(full)
+		} else {
+			edges = d.stripeEdges(&d.pl)
 		}
-		d.pl = out
+	}
+	if cdef {
+		d.applyCDEF()
+	}
+	if scaled {
+		full := up(d.pl)
+		free(d.pl)
+		d.pl = full
+	}
+	for p := range planes {
+		if h.lrType[p] != restoreNone {
+			d.restorePlane(p, &d.pl[p], edges[p])
+			mem.Uint16.Put(edges[p])
+		}
 	}
 	if h.grain != nil && !o.NoGrain {
 		d.addGrain(&d.pl)
@@ -440,7 +440,8 @@ func (t *tile) newRecon() *recon {
 // run decodes a tile on the calling goroutine.
 func (t *tile) run() error {
 	r := t.newRecon()
-	t.out = new(output)
+	t.out = outputs.Get().(*output)
+	defer func() { outputs.Put(t.out) }()
 	for y := t.y0; y < t.y1; y += t.d.sbStep {
 		t.out.reset()
 		t.parseRow(y)
@@ -454,6 +455,8 @@ func (t *tile) run() error {
 	}
 	return nil
 }
+
+var outputs = sync.Pool{New: func() any { return new(output) }}
 
 // progress counts the superblocks of a row that are done.
 type progress struct {
@@ -508,7 +511,7 @@ func (t *tile) runParallel(workers int) error {
 	work := make(chan job, rows)
 	free := make(chan *output, 2*workers+2)
 	for range cap(free) {
-		free <- new(output)
+		free <- outputs.Get().(*output)
 	}
 	var wg sync.WaitGroup
 	for range workers {
@@ -542,5 +545,9 @@ func (t *tile) runParallel(workers int) error {
 	}
 	close(work)
 	wg.Wait()
+	close(free)
+	for o := range free {
+		outputs.Put(o)
+	}
 	return err
 }

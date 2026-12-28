@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/yuv"
 )
@@ -231,9 +232,9 @@ func decodePicture(segs []*segment, workers int) (*yuv.Frame, error) {
 	pic := &picture{
 		sps: s, pps: p, frame: shape.New(s.w, s.h),
 		slices: make([]*sliceHeader, n), w4: s.w >> 2, w8: s.w >> 3,
-		mode: make([]uint8, s.w>>2*(s.h>>2)), flags: make([]uint8, s.w>>2*(s.h>>2)),
-		depth: make([]uint8, s.w>>3*(s.h>>3)), qp: make([]int8, s.w>>3*(s.h>>3)),
 	}
+	pic.maps()
+	defer pic.release()
 	if s.sao {
 		pic.params = make([]saoParams, n)
 	}
@@ -248,9 +249,9 @@ func decodePicture(segs []*segment, workers int) (*yuv.Frame, error) {
 		return nil, err
 	}
 	var failed atomic.Bool
-	pool := sync.Pool{New: func() any { return newWorker(pic) }}
 	par.Each(len(tasks), workers, func(i int) {
-		w := pool.Get().(*worker)
+		w := newWorker(pic)
+		defer w.release()
 		for _, sp := range tasks[i] {
 			if failed.Load() || !w.span(sp) {
 				failed.Store(true)
@@ -261,7 +262,6 @@ func decodePicture(segs []*segment, workers int) (*yuv.Frame, error) {
 			row, _ := pic.row(tasks[i][0].from)
 			pic.rows[row].advance(1 << 30) // release the rows that wait
 		}
-		pool.Put(w)
 	})
 	if failed.Load() {
 		return nil, ErrInvalid
@@ -288,6 +288,20 @@ func decodePicture(segs []*segment, workers int) (*yuv.Frame, error) {
 		f = c
 	}
 	return f, nil
+}
+
+// maps makes room for what is kept of each block.
+func (p *picture) maps() {
+	p.mode, p.flags = mem.Bytes.Zeroed(p.w>>2*(p.h>>2)), mem.Bytes.Zeroed(p.w>>2*(p.h>>2))
+	p.depth, p.qp = mem.Bytes.Zeroed(p.w>>3*(p.h>>3)), mem.Int8.Zeroed(p.w>>3*(p.h>>3))
+}
+
+func (p *picture) release() {
+	mem.Bytes.Put(p.mode)
+	mem.Bytes.Put(p.flags)
+	mem.Bytes.Put(p.depth)
+	mem.Int8.Put(p.qp)
+	p.mode, p.flags, p.depth, p.qp = nil, nil, nil, nil
 }
 
 // row returns the progress row of a block in tile order, and its tile column.

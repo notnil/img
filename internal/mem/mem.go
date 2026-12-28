@@ -73,6 +73,7 @@ func (p *Pool[T]) Put(s []T) {
 // Pools shared by all the codecs. Only types without pointers belong here.
 var (
 	Bytes   Pool[byte]
+	Int8    Pool[int8]
 	Int16   Pool[int16]
 	Uint16  Pool[uint16]
 	Int32   Pool[int32]

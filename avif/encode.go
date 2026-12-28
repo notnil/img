@@ -7,6 +7,7 @@ import (
 
 	"github.com/notnil/img/internal/av1"
 	"github.com/notnil/img/internal/bmff"
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/yuv"
 )
 
@@ -72,6 +73,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 		if !opt.Lossless {
 			q = max(quantizer(quality), 1)
 		}
+		// Encode copies the frame and releases it.
 		data, seq, err := av1.Encode(f, av1.EncodeOptions{Q: q, Effort: opt.Effort, Workers: opt.Workers})
 		if err != nil {
 			return nil, err
@@ -96,6 +98,10 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	if !colour.Mono && colour.SubX == 0 {
 		profile = "MA1A"
 	}
-	_, err = w.Write(bmff.Write("avif", []string{"avif", "mif1", "miaf", profile}, *pic, mask))
+	err = bmff.Write(w, "avif", []string{"avif", "mif1", "miaf", profile}, *pic, mask)
+	mem.Bytes.Put(pic.Data)
+	if mask != nil {
+		mem.Bytes.Put(mask.Data)
+	}
 	return err
 }

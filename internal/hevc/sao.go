@@ -1,6 +1,9 @@
 package hevc
 
-import "github.com/notnil/img/internal/par"
+import (
+	"github.com/notnil/img/internal/mem"
+	"github.com/notnil/img/internal/par"
+)
 
 const (
 	saoOff = iota
@@ -96,7 +99,7 @@ func (p *picture) offset(workers int) {
 		}
 		// The lines next to a row, before that row changes them.
 		stride := pl.W
-		near := make([]uint16, 2*p.ctbH*stride)
+		near := mem.Uint16.Zeroed(2 * p.ctbH * stride)
 		for r := range p.ctbH {
 			if !on[r] {
 				continue
@@ -110,7 +113,8 @@ func (p *picture) offset(workers int) {
 		}
 		par.Rows(p.ctbH, 1, workers, func(lo, hi int) {
 			st := pl.W + 32
-			buf := make([]uint16, st*(1<<lg+2))
+			buf := mem.Uint16.Zeroed(st * (1<<lg + 2))
+			defer mem.Uint16.Put(buf)
 			for r := lo; r < hi; r++ {
 				if !on[r] {
 					continue
@@ -124,6 +128,7 @@ func (p *picture) offset(workers int) {
 				p.offsetRow(c, r, h, buf, st, restricted)
 			}
 		})
+		mem.Uint16.Put(near)
 	}
 }
 

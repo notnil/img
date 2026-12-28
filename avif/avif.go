@@ -90,6 +90,7 @@ func DecodeBytes(data []byte) (image.Image, error) {
 		if err != nil {
 			return nil, err
 		}
+		defer m.Release()
 		return m.Image(nil, false, 0), nil
 	}
 	var alpha *yuv.Frame
@@ -104,6 +105,8 @@ func DecodeBytes(data []byte) (image.Image, error) {
 	if err = errors.Join(err, alphaErr); err != nil {
 		return nil, err
 	}
+	defer m.Release()
+	defer alpha.Release()
 	return m.Image(alpha, premultiplied, 0), nil
 }
 

@@ -1,6 +1,11 @@
 package av1
 
-import "github.com/notnil/img/internal/par"
+import (
+	"sync"
+
+	"github.com/notnil/img/internal/mem"
+	"github.com/notnil/img/internal/par"
+)
 
 const (
 	lrPad    = 3
@@ -16,34 +21,57 @@ type lrScratch struct {
 	sum  [2][lrStride]int32
 }
 
+var lrScratches = sync.Pool{New: func() any { return new(lrScratch) }}
+
 type lrPlane struct {
 	units      []lrParams
 	rows, cols int
 }
 
-// restorePlane filters a plane out of place. Rows just outside a stripe of 64
-// luma lines come from below, the picture before CDEF.
-func (d *decoder) restorePlane(p int, dst, src, below *Plane) {
+// stripeEdges keeps the lines around the stripes that restorePlane works on,
+// two above and two below each, as they are before CDEF.
+func (d *decoder) stripeEdges(pl *[3]Plane) (edges [3][]uint16) {
+	for p := range pl {
+		if d.h.lrType[p] == restoreNone {
+			continue
+		}
+		from, sy := &pl[p], subOf(p, d.sy)
+		n, w := (from.H<<sy+8+63)>>6, from.W
+		edges[p] = mem.Uint16.Get(4 * n * w)
+		for i := range n {
+			for j, y := range [4]int{(i*64-8)>>sy - 2, (i*64-8)>>sy - 1, (i*64 + 56) >> sy, (i*64+56)>>sy + 1} {
+				copy(edges[p][(4*i+j)*w:][:w], from.Pix[min(max(y, 0), from.H-1)*from.Stride:])
+			}
+		}
+	}
+	return
+}
+
+// restorePlane filters a plane. Lines just outside a stripe of 64 luma lines
+// come from edges, see stripeEdges.
+func (d *decoder) restorePlane(p int, pl *Plane, edges []uint16) {
 	sy := 0
 	if p > 0 {
 		sy = d.sy
 	}
-	h := src.H
+	h := pl.H
 	n := (h<<sy + 8 + 63) >> 6
 	par.Rows(n, 1, d.workers, func(lo, hi int) {
-		s := new(lrScratch)
-		st := src.W + 2*lrPad + 16
-		s.src = make([]uint16, st*(64+2*lrPad))
+		s := lrScratches.Get().(*lrScratch)
+		defer lrScratches.Put(s)
+		st := pl.W + 2*lrPad + 16
+		s.src = mem.Uint16.Get(st * (64 + 2*lrPad))
+		defer mem.Uint16.Put(s.src)
 		for i := lo; i < hi; i++ {
 			y0, y1 := max(0, i*64-8)>>sy, min(h, (i*64+56)>>sy)
 			if y0 < y1 {
-				d.restoreStripe(p, dst, src, below, y0, y1, (i*64+56)>>sy, s, st)
+				d.restoreStripe(p, pl, edges[4*i*pl.W:], y0, y1, (i*64+56)>>sy, s, st)
 			}
 		}
 	})
 }
 
-func (d *decoder) restoreStripe(p int, dst, src, below *Plane, y0, y1, end int, s *lrScratch, st int) {
+func (d *decoder) restoreStripe(p int, dst *Plane, edges []uint16, y0, y1, end int, s *lrScratch, st int) {
 	sy := 0
 	if p > 0 {
 		sy = d.sy
@@ -51,26 +79,27 @@ func (d *decoder) restoreStripe(p int, dst, src, below *Plane, y0, y1, end int, 
 	g := &d.lr[p]
 	u := d.h.lrUnit[p]
 	row := g.units[min((y0+8>>sy)>>u, g.rows-1)*g.cols:][:g.cols]
-	w, h := src.W, src.H
+	w, h := dst.W, dst.H
 	any := false
 	for i := range row {
 		any = any || row[i].typ != restoreNone
 	}
 	if !any {
-		for y := y0; y < y1; y++ {
-			copy(dst.Pix[y*dst.Stride:][:w], src.Pix[y*src.Stride:])
-		}
 		return
 	}
 	for y := y0 - lrPad; y < y1+lrPad; y++ {
-		from, k := src, min(max(y, 0), h-1)
-		if k < y0 {
-			from, k = below, max(k, y0-2)
-		} else if k >= end {
-			from, k = below, min(k, end+1)
+		k := min(max(y, 0), h-1)
+		var from []uint16
+		switch {
+		case k < y0:
+			from = edges[(max(k, y0-2)-y0+2)*w:]
+		case k >= end:
+			from = edges[(min(k, end+1)-end+2)*w:]
+		default:
+			from = dst.Pix[k*dst.Stride:]
 		}
 		line := s.src[(y-y0+lrPad)*st:][:w+2*lrPad]
-		copy(line[lrPad:], from.Pix[k*from.Stride:][:w])
+		copy(line[lrPad:], from[:w])
 		for i := range lrPad {
 			line[i], line[w+lrPad+i] = line[lrPad], line[w+lrPad-1]
 		}

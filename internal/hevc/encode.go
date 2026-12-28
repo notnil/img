@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/yuv"
 )
@@ -70,7 +71,7 @@ const (
 )
 
 // Encode codes a frame as one intra picture. It returns the content of an hvcC
-// box and the slice after its size in four bytes. Frames with subsampled
+// box and the slice after its size in four bytes, and releases the frame. Frames with subsampled
 // chroma must have an even size.
 func Encode(f *yuv.Frame, o EncodeOptions) (config, data []byte, err error) {
 	e, err := newEncoder(f, o)
@@ -81,6 +82,10 @@ func Encode(f *yuv.Frame, o EncodeOptions) (config, data []byte, err error) {
 	e.deblock(e.workers)
 	if e.sao {
 		e.chooseOffsets()
+	}
+	e.frame.Release()
+	for c := range e.src {
+		mem.Uint16.Put(e.src[c].Pix)
 	}
 	return e.write()
 }
@@ -123,10 +128,9 @@ func newEncoder(f *yuv.Frame, o EncodeOptions) (*encoder, error) {
 	e.picture = &picture{
 		sps: s, pps: p, frame: shape.New(s.w, s.h),
 		slices: make([]*sliceHeader, n), w4: s.w >> 2, w8: s.w >> 3,
-		mode: make([]uint8, s.w>>2*(s.h>>2)), flags: make([]uint8, s.w>>2*(s.h>>2)),
-		depth: make([]uint8, s.w>>3*(s.h>>3)), qp: make([]int8, s.w>>3*(s.h>>3)),
 		params: make([]saoParams, n), rows: make([]progress, s.ctbH),
 	}
+	e.maps()
 	for i := range e.rows {
 		e.rows[i].cond = sync.NewCond(&e.rows[i].mu)
 	}
@@ -166,6 +170,7 @@ func newEncoder(f *yuv.Frame, o EncodeOptions) (*encoder, error) {
 		})
 		e.src[c] = *out
 	}
+	f.Release()
 	e.targets = make([]int8, n)
 	for i := range e.targets {
 		e.targets[i] = int8(o.QP)
@@ -185,6 +190,7 @@ func (e *encoder) wave(begin func(w *search, y int), fn func(w *search, x, y int
 	var next atomic.Int64
 	run := func() {
 		w := newSearch(e)
+		defer w.release()
 		for {
 			y := int(next.Add(1)) - 1
 			if y >= e.ctbH {
@@ -231,18 +237,22 @@ func (e *encoder) write() (config, data []byte, err error) {
 	e.wave(func(w *search, y int) {
 		w.syn.dry = false
 		w.syn.start()
-		w.syn.out = nil
+		w.syn.out = w.syn.out[:0]
 	}, func(w *search, x, y int) {
-		w.syn.treeBlock(x, y, &e.trees[y*e.ctbW+x])
+		tree := &e.trees[y*e.ctbW+x]
+		w.syn.treeBlock(x, y, tree)
+		unitPool.Put(tree.units)
+		mem.Int16.Put(tree.levels)
 		end := x == e.ctbW-1
 		w.syn.terminate(end && y == e.ctbH-1)
 		if end {
 			if y < e.ctbH-1 {
 				w.syn.terminate(true)
 			}
-			rows[y] = appendEscaped(nil, w.syn.out)
+			rows[y] = appendEscaped(mem.Bytes.Get(len(w.syn.out) + len(w.syn.out)/64 + 16)[:0], w.syn.out)
 		}
 	})
+	e.release()
 	sizes := make([]int, len(rows))
 	total := 0
 	for i, r := range rows {
@@ -251,11 +261,12 @@ func (e *encoder) write() (config, data []byte, err error) {
 	}
 	head := appendUnit(nil, nalIDR, e.seg.writeHeader(sizes))
 	total += len(head)
-	data = make([]byte, 0, total+4)
+	data = mem.Bytes.Get(total + 4)[:0]
 	data = append(data, byte(total>>24), byte(total>>16), byte(total>>8), byte(total))
 	data = append(data, head...)
 	for _, r := range rows {
 		data = append(data, r...)
+		mem.Bytes.Put(r)
 	}
 	s := e.sps
 	return s.writeConfig([3][]byte{

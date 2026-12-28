@@ -1,5 +1,10 @@
 package av1
 
+import (
+	"github.com/notnil/img/internal/mem"
+	"github.com/notnil/img/internal/par"
+)
+
 const (
 	cdefStride = 16
 	cdefLarge  = 0x7fff // marks samples outside the picture
@@ -24,9 +29,77 @@ func init() {
 	}
 }
 
-// cdefRow enhances the 64x64 blocks of one row, reading the deblocked picture
-// and writing to a copy of it.
-func (d *decoder) cdefRow(sy int) {
+// cdefWork says where a filter reads and writes. The first line of src is line
+// top of the picture.
+type cdefWork struct {
+	src, dst [3]Plane
+	top      [3]int
+}
+
+// applyCDEF enhances the whole picture in place.
+func (d *decoder) applyCDEF() {
+	// Rows of 64 lines run in parallel. Each keeps a copy of its lines before
+	// it changes them, and takes the two on either side of it from here.
+	var near [3][]uint16
+	for p := range d.planes() {
+		pl := &d.pl[p]
+		lg := 6 - subOf(p, d.sy)
+		near[p] = mem.Uint16.Get(4 * (d.h64 + 1) * pl.Stride)
+		for k := 1; k < d.h64; k++ {
+			copy(near[p][4*k*pl.Stride:][:4*pl.Stride], pl.Pix[(k<<lg-2)*pl.Stride:])
+		}
+	}
+	par.Rows(d.h64, 1, d.workers, func(lo, hi int) {
+		w := cdefWork{dst: d.pl}
+		for p := range d.planes() {
+			w.src[p] = Plane{Pix: mem.Uint16.Get((64>>subOf(p, d.sy)+4)*d.pl[p].Stride + 32), Stride: d.pl[p].Stride}
+		}
+		for sy := lo; sy < hi; sy++ {
+			if !d.cdefUsed(sy) {
+				continue
+			}
+			for p := range d.planes() {
+				pl, src := &d.pl[p], &w.src[p]
+				st, lg := pl.Stride, 6-subOf(p, d.sy)
+				w.top[p] = sy<<lg - 2
+				if sy > 0 {
+					copy(src.Pix[:2*st], near[p][4*sy*st:])
+				}
+				copy(src.Pix[2*st:][:st<<lg], pl.Pix[sy<<lg*st:])
+				if sy+1 < d.h64 {
+					copy(src.Pix[2*st+st<<lg:][:2*st], near[p][(4*sy+6)*st:])
+				}
+			}
+			d.cdefRow(&w, sy)
+		}
+		for p := range d.planes() {
+			mem.Uint16.Put(w.src[p].Pix)
+		}
+	})
+	for p := range near {
+		mem.Uint16.Put(near[p])
+	}
+}
+
+func (d *decoder) planes() int {
+	if d.s.mono {
+		return 1
+	}
+	return 3
+}
+
+// cdefUsed reports whether the filter changes anything in a row.
+func (d *decoder) cdefUsed(sy int) bool {
+	for _, i := range d.cdefIdx[sy*d.w64:][:d.w64] {
+		if i >= 0 && d.h.cdefY[i]|d.h.cdefUV[i] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// cdefRow enhances the 64x64 blocks of one row.
+func (d *decoder) cdefRow(w *cdefWork, sy int) {
 	h := d.h
 	var tmp cdefBlock
 	for sx := range d.w64 {
@@ -38,13 +111,13 @@ func (d *decoder) cdefRow(sy int) {
 		if ys|cs == 0 {
 			continue
 		}
-		d.cdefBlocks(&tmp, sx, sy, ys, cs)
+		d.cdefBlocks(w, &tmp, sx, sy, ys, cs)
 	}
 }
 
 // cdefBlocks enhances one block of 64x64 with the given strengths, as the
 // header codes them.
-func (d *decoder) cdefBlocks(tmp *cdefBlock, sx, sy, ys, cs int) {
+func (d *decoder) cdefBlocks(w *cdefWork, tmp *cdefBlock, sx, sy, ys, cs int) {
 	depth := d.s.bitDepth - 8
 	damping := d.h.cdefDamping + depth
 	y1 := min((sy+1)*16, d.bh)
@@ -59,8 +132,8 @@ func (d *decoder) cdefBlocks(tmp *cdefBlock, sx, sy, ys, cs int) {
 			}
 			dir, variance := 0, uint32(0)
 			if yPri|cPri != 0 {
-				pl := &d.pl[0]
-				dir, variance = cdefDirection(pl.Pix[y*4*pl.Stride+x*4:], pl.Stride, uint(depth))
+				pl := &w.src[0]
+				dir, variance = cdefDirection(pl.Pix[(y*4-w.top[0])*pl.Stride+x*4:], pl.Stride, uint(depth))
 			}
 			if ys != 0 {
 				pri := 0
@@ -76,7 +149,7 @@ func (d *decoder) cdefBlocks(tmp *cdefBlock, sx, sy, ys, cs int) {
 					if yPri == 0 {
 						k = 0
 					}
-					d.cdefApply(tmp, 0, x*4, y*4, 8, 8, pri, ySec, k, damping)
+					d.cdefApply(w, tmp, 0, x*4, y*4, 8, 8, pri, ySec, k, damping)
 				}
 			}
 			if cs != 0 && !d.s.mono {
@@ -88,7 +161,7 @@ func (d *decoder) cdefBlocks(tmp *cdefBlock, sx, sy, ys, cs int) {
 					}
 				}
 				for p := 1; p < 3; p++ {
-					d.cdefApply(tmp, p, x*4>>d.sx, y*4>>d.sy, 8>>d.sx, 8>>d.sy,
+					d.cdefApply(w, tmp, p, x*4>>d.sx, y*4>>d.sy, 8>>d.sx, 8>>d.sy,
 						cPri, cSec, k, damping-1)
 				}
 			}
@@ -96,15 +169,15 @@ func (d *decoder) cdefBlocks(tmp *cdefBlock, sx, sy, ys, cs int) {
 	}
 }
 
-func (d *decoder) cdefApply(tmp *cdefBlock, p, x, y, w, h, pri, sec, dir, damping int) {
-	src, dst := &d.pl[p], &d.cdefPl[p]
+func (d *decoder) cdefApply(work *cdefWork, tmp *cdefBlock, p, x, y, w, h, pri, sec, dir, damping int) {
+	src, dst, top := &work.src[p], &work.dst[p], work.top[p]
 	st := src.Stride
 	pw, ph := d.bw*4, d.bh*4
 	if p > 0 {
 		pw, ph = pw>>d.sx, ph>>d.sy
 	}
 	if x >= 2 && y >= 2 && x+w+2 <= pw && y+h+2 <= ph {
-		o := (y-2)*st + x - 2
+		o := (y-2-top)*st + x - 2
 		for j := range h + 4 {
 			*(*[12]uint16)(tmp[j*cdefStride:]) = *(*[12]uint16)(src.Pix[o:])
 			o += st
@@ -118,7 +191,7 @@ func (d *decoder) cdefApply(tmp *cdefBlock, p, x, y, w, h, pri, sec, dir, dampin
 				if sy < 0 || sy >= ph || sx < 0 || sx >= pw {
 					row[i] = cdefLarge
 				} else {
-					row[i] = src.Pix[sy*st+sx]
+					row[i] = src.Pix[(sy-top)*st+sx]
 				}
 			}
 		}
@@ -134,7 +207,7 @@ func (d *decoder) cdefApply(tmp *cdefBlock, p, x, y, w, h, pri, sec, dir, dampin
 	if sec != 0 {
 		c.secShift = uint8(damping - log2(uint32(sec)))
 	}
-	cdefFilter(dst.Pix[y*st+x:], st, tmp, w, h, &c)
+	cdefFilter(dst.Pix[y*dst.Stride+x:], dst.Stride, tmp, w, h, &c)
 }
 
 type cdefParams struct {

@@ -2,9 +2,10 @@ package hevc
 
 import (
 	"math"
-	"slices"
+	"sync"
 
 	"github.com/notnil/img/internal/diff"
+	"github.com/notnil/img/internal/mem"
 )
 
 // guess is a luma mode with an estimate of its cost.
@@ -52,8 +53,28 @@ type search struct {
 func newSearch(e *encoder) *search {
 	w := newWorker(e.picture)
 	w.seg, w.bypassed = e.seg, e.lossless
-	return &search{worker: w, e: e, syn: writer{picture: e.picture, seg: e.seg, targets: e.targets}}
+	s, _ := searches.Get().(*search)
+	if s == nil {
+		s = new(search)
+	}
+	s.worker, s.e = w, e
+	s.syn = writer{picture: e.picture, seg: e.seg, targets: e.targets, coder: coder{out: s.syn.out[:0]}}
+	return s
 }
+
+func (s *search) release() {
+	s.worker.release()
+	s.worker, s.e, s.k = nil, nil, nil
+	s.syn = writer{coder: coder{out: s.syn.out}}
+	searches.Put(s)
+}
+
+// Memory of earlier pictures. A search leaves nothing behind that the next one
+// reads before it writes.
+var (
+	searches sync.Pool
+	unitPool mem.Pool[unit]
+)
 
 // treeBlock searches the coding tree block at column x and row y.
 func (s *search) treeBlock(x, y int) {
@@ -76,8 +97,9 @@ func (s *search) treeBlock(x, y int) {
 		}
 	}
 	out := &s.e.trees[y*s.ctbW+x]
-	out.units = slices.Clone(s.out.units)
-	out.levels = make([]int16, 0, n)
+	out.units = unitPool.Get(len(s.out.units))
+	copy(out.units, s.out.units)
+	out.levels = mem.Int16.Get(n)[:0]
 	for i := range out.units {
 		for c := range out.units[i].tx {
 			for k := range out.units[i].tx[c] {

@@ -1,6 +1,9 @@
 package bmff
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"io"
+)
 
 // Picture is a coded still picture to put in a file.
 type Picture struct {
@@ -45,8 +48,8 @@ func (w *builder) full(typ string, version, flags int, fn func()) {
 	})
 }
 
-// Write builds a file with one picture and, if alpha is not nil, its opacity.
-func Write(brand string, compatible []string, pic Picture, alpha *Picture) []byte {
+// Write writes a file with one picture and, if alpha is not nil, its opacity.
+func Write(out io.Writer, brand string, compatible []string, pic Picture, alpha *Picture) error {
 	items := []*Picture{&pic}
 	if alpha != nil {
 		items = append(items, alpha)
@@ -159,12 +162,21 @@ func Write(brand string, compatible []string, pic Picture, alpha *Picture) []byt
 			})
 		})
 	})
-	w.box("mdat", func() {
-		// The opacity comes first, as readers want both to show anything.
-		for i := len(items) - 1; i >= 0; i-- {
-			binary.BigEndian.PutUint32(w.b[offsets[i]:], uint32(len(w.b)))
-			w.b = append(w.b, items[i].Data...)
+	// The opacity comes first, as readers want both to show anything.
+	size := 8
+	for i := len(items) - 1; i >= 0; i-- {
+		binary.BigEndian.PutUint32(w.b[offsets[i]:], uint32(len(w.b)+size))
+		size += len(items[i].Data)
+	}
+	w.u32(size)
+	w.str("mdat")
+	if _, err := out.Write(w.b); err != nil {
+		return err
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		if _, err := out.Write(items[i].Data); err != nil {
+			return err
 		}
-	})
-	return w.b
+	}
+	return nil
 }

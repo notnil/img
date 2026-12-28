@@ -4,6 +4,7 @@ package yuv
 import (
 	"errors"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -47,6 +48,15 @@ func (f *Frame) sub(p int) (int, int) {
 	return f.SubX, f.SubY
 }
 
+// Release recycles the planes of a frame that is no longer used, nor any frame
+// cut from it.
+func (f *Frame) Release() {
+	for p := range f.Planes {
+		mem.Uint16.Put(f.Planes[p].Pix)
+		f.Planes[p] = Plane{}
+	}
+}
+
 // New allocates the planes of a frame shaped like f but of another size.
 func (f *Frame) New(w, h int) *Frame {
 	g := *f
@@ -54,7 +64,7 @@ func (f *Frame) New(w, h int) *Frame {
 	for p := range f.Count() {
 		sx, sy := f.sub(p)
 		pw, ph := (w+sx)>>sx, (h+sy)>>sy
-		g.Planes[p] = Plane{Pix: make([]uint16, pw*ph), Stride: pw, W: pw, H: ph}
+		g.Planes[p] = Plane{Pix: mem.Uint16.Zeroed(pw * ph), Stride: pw, W: pw, H: ph}
 	}
 	return &g
 }
@@ -93,7 +103,7 @@ func (f *Frame) Full(workers int) *Frame {
 	g.SubX, g.SubY = 0, 0
 	for p := 1; p < 3; p++ {
 		src := &f.Planes[p]
-		dst := Plane{Pix: make([]uint16, f.W*f.H), Stride: f.W, W: f.W, H: f.H}
+		dst := Plane{Pix: mem.Uint16.Get(f.W * f.H), Stride: f.W, W: f.W, H: f.H}
 		par.Rows(f.H, 16, workers, func(lo, hi int) {
 			for y := lo; y < hi; y++ {
 				f.chromaRow(dst.Row(y), src, y)

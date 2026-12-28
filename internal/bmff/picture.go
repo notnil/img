@@ -210,6 +210,8 @@ func (f *File) decode(it *Item, dec Decoder, workers int) (*yuv.Frame, error) {
 	if err := out.Paste(first, 0, 0); err != nil {
 		return nil, err
 	}
+	fw, fh := first.W, first.H
+	first.Release()
 	n := par.Workers(workers)
 	inner := max(1, n/(len(ids)-1))
 	var fail atomic.Pointer[error]
@@ -219,11 +221,12 @@ func (f *File) decode(it *Item, dec Decoder, workers int) (*yuv.Frame, error) {
 		}
 		i++
 		m, err := tile(i, inner)
-		if err == nil && (m.W != first.W || m.H != first.H) {
+		if err == nil && (m.W != fw || m.H != fh) {
 			err = errGrid
 		}
 		if err == nil {
-			err = out.Paste(m, i%cols*first.W, i/cols*first.H)
+			err = out.Paste(m, i%cols*fw, i/cols*fh)
+			m.Release()
 		}
 		if err != nil {
 			fail.CompareAndSwap(nil, &err)

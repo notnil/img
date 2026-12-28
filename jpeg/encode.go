@@ -9,7 +9,9 @@ import (
 	"math/bits"
 	"sync"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
+	"github.com/notnil/img/internal/pix"
 )
 
 // DefaultQuality is used when Options.Quality is zero.
@@ -184,14 +186,11 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 		e.specs[i], e.codes[i] = stdHuff[i], stdCodes[i]
 	}
 
-	out := outPool.Get().(*[]byte)
-	defer outPool.Put(out)
-	*out = e.encode((*out)[:0])
-	_, err := w.Write(*out)
-	return err
+	return e.encode(w)
 }
 
-var outPool = sync.Pool{New: func() any { return new([]byte) }}
+// flushSize is how much output is collected before it is written.
+const flushSize = 64 << 10
 
 func (e *encoder) setQuality(quality int) {
 	scale := 200 - quality*2
@@ -253,13 +252,13 @@ func (e *encoder) source(m image.Image) {
 		pix := m.Pix[m.PixOffset(b.Min.X, b.Min.Y):]
 		e.rgba = func(_ []byte, y int) []byte { return pix[y*m.Stride:][:4*w] }
 	case *image.NRGBA:
-		pix := m.Pix[m.PixOffset(b.Min.X, b.Min.Y):]
-		if m.Opaque() {
-			e.rgba = func(_ []byte, y int) []byte { return pix[y*m.Stride:][:4*w] }
+		p := m.Pix[m.PixOffset(b.Min.X, b.Min.Y):]
+		if pix.OpaqueRows(p, m.Stride, w, b.Dy()) {
+			e.rgba = func(_ []byte, y int) []byte { return p[y*m.Stride:][:4*w] }
 			return
 		}
 		e.rgba = func(dst []byte, y int) []byte {
-			src := pix[y*m.Stride:][:4*w]
+			src := p[y*m.Stride:][:4*w]
 			for i := 0; i < len(src); i += 4 {
 				a := uint32(src[i+3]) * 0x101
 				for k := range 3 {
@@ -594,8 +593,8 @@ func (t *stuffer) flush() {
 
 var writerPool = sync.Pool{New: func() any { return new(bitWriter) }}
 
-func (e *encoder) encode(out []byte) []byte {
-	out = append(out, 0xff, mSOI, 0xff, mAPP0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0)
+func (e *encoder) encode(w io.Writer) error {
+	out := append(mem.Bytes.Get(2 * flushSize)[:0], 0xff, mSOI, 0xff, mAPP0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0)
 	nt := 1
 	if e.nComp == 3 {
 		nt = 2
@@ -615,7 +614,11 @@ func (e *encoder) encode(out []byte) []byte {
 		out = append(out, 2, 0x11, 1, 3, 0x11, 1)
 	}
 	if e.opt.Progressive {
-		return append(e.encodeProgressive(out), 0xff, mEOI)
+		if _, err := w.Write(out); err != nil {
+			return err
+		}
+		mem.Bytes.Put(out)
+		return e.encodeProgressive(w)
 	}
 
 	var coefs *[][64]int16
@@ -633,11 +636,13 @@ func (e *encoder) encode(out []byte) []byte {
 	}
 	out = append(out, 0, 63, 0)
 
-	// Encode groups of MCU rows independently and join the bit strings.
+	// Encode groups of MCU rows independently and join the bit strings as they
+	// are finished.
 	group := e.group()
 	n := (e.my + group - 1) / group
 	parts := make([]*bitWriter, n)
-	par.Each(n, e.opt.Workers, func(i int) {
+	t := stuffer{out: out}
+	err := par.Ordered(n, e.opt.Workers, func(i int) {
 		w := writerPool.Get().(*bitWriter)
 		w.b, w.bb, w.n = w.b[:0], 0, 0
 		parts[i] = w
@@ -678,14 +683,24 @@ func (e *encoder) encode(out []byte) []byte {
 			}
 		}
 		w.finish()
+	}, func(i int) error {
+		t.add(parts[i].b, parts[i].bits)
+		writerPool.Put(parts[i])
+		parts[i] = nil
+		if len(t.out) < flushSize {
+			return nil
+		}
+		_, err := w.Write(t.out)
+		t.out = t.out[:0]
+		return err
 	})
-	t := stuffer{out: out}
-	for _, w := range parts {
-		t.add(w.b, w.bits)
-		writerPool.Put(w)
+	if err != nil {
+		return err
 	}
 	t.flush()
-	return append(t.out, 0xff, mEOI)
+	_, err = w.Write(append(t.out, 0xff, mEOI))
+	mem.Bytes.Put(t.out)
+	return err
 }
 
 // group returns the number of MCU rows handled as one unit of work.

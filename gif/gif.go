@@ -15,6 +15,7 @@ import (
 	"github.com/notnil/img/internal/bitio"
 	"github.com/notnil/img/internal/input"
 	"github.com/notnil/img/internal/lzw"
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -396,6 +397,7 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	p, ok := m.(*image.Paletted)
 	if !ok || len(p.Palette) > opt.NumColors || len(p.Palette) == 0 {
 		p = quantize(m, opt.NumColors, opt.Dither, opt.Workers)
+		defer mem.Bytes.Put(p.Pix)
 	}
 	p = &image.Paletted{Pix: p.Pix, Stride: p.Stride, Rect: p.Rect.Sub(p.Rect.Min), Palette: p.Palette}
 	return encodeAll(w, &GIF{Image: []*image.Paletted{p}, LoopCount: -1}, opt.Workers)
@@ -430,7 +432,7 @@ func encodeAll(w io.Writer, g *GIF, workers int) error {
 	}
 	canvas := image.Rect(0, 0, cw, ch)
 
-	// Compress every frame, in pieces, before writing anything.
+	// Every frame is compressed in pieces.
 	type piece struct{ frame, lo, hi int }
 	var pieces []piece
 	pals := make([][]byte, len(g.Image))
@@ -454,8 +456,8 @@ func encodeAll(w io.Writer, g *GIF, workers int) error {
 		workers = 1
 	}
 	out := make([]bitio.Bits, len(pieces))
-	var bad atomic.Bool
-	par.Each(len(pieces), workers, func(i int) {
+	bad := make([]bool, len(pieces))
+	work := func(i int) {
 		c := pieces[i]
 		m := g.Image[c.frame]
 		dx := m.Rect.Dx()
@@ -463,7 +465,8 @@ func encodeAll(w io.Writer, g *GIF, workers int) error {
 		if m.Stride == dx {
 			src = m.Pix[c.lo*dx : c.hi*dx]
 		} else {
-			src = make([]byte, 0, (c.hi-c.lo)*dx)
+			src = mem.Bytes.Get((c.hi - c.lo) * dx)[:0]
+			defer func() { mem.Bytes.Put(src) }()
 			for y := c.lo; y < c.hi; y++ {
 				src = append(src, m.Pix[y*m.Stride:][:dx]...)
 			}
@@ -471,16 +474,14 @@ func encodeAll(w io.Writer, g *GIF, workers int) error {
 		if len(m.Palette) < 256 {
 			for _, v := range src {
 				if int(v) >= len(m.Palette) {
-					bad.Store(true)
+					bad[i] = true
 					return
 				}
 			}
 		}
 		lw := max(2, tableBits(len(m.Palette)))
-		out[i] = lzw.EncodeGIF(make([]byte, 0, len(src)/2+64), src, lw, c.hi == m.Rect.Dy())
-	})
-	if bad.Load() {
-		return errors.New("gif: pixel outside the palette")
+		// Codes have at most 12 bits.
+		out[i] = lzw.EncodeGIF(mem.Bytes.Get(len(src)*3/2 + 64)[:0], src, lw, c.hi == m.Rect.Dy())
 	}
 
 	b := bytes.NewBuffer(make([]byte, 0, 1024))
@@ -503,8 +504,7 @@ func encodeAll(w io.Writer, g *GIF, workers int) error {
 		put16(g.LoopCount)
 		b.WriteByte(0)
 	}
-	k := 0
-	for i, m := range g.Image {
+	frameHead := func(i int, m *image.Paletted) {
 		trans := -1
 		for j, c := range m.Palette {
 			if _, _, _, a := c.RGBA(); a == 0 {
@@ -543,28 +543,54 @@ func encodeAll(w io.Writer, g *GIF, workers int) error {
 			b.Write(pals[i])
 		}
 		b.WriteByte(byte(max(2, tableBits(len(m.Palette)))))
-		bits := out[k]
-		for k++; k < len(pieces) && pieces[k].frame == i; k++ {
-			bits.Append(out[k])
+	}
+	var bits bitio.Bits // what does not fill a block of the frame yet
+	err := par.Ordered(len(pieces), workers, work, func(k int) error {
+		c := pieces[k]
+		if bad[k] {
+			return errors.New("gif: pixel outside the palette")
 		}
-		data := bits.B
-		b.Grow(len(data) + len(data)/255 + 16)
-		for len(data) > 0 {
+		m := g.Image[c.frame]
+		if c.lo == 0 {
+			frameHead(c.frame, m)
+			bits = bitio.Bits{B: bits.B[:0]}
+		}
+		last := c.hi == m.Rect.Dy()
+		bits.Append(out[k])
+		mem.Bytes.Put(out[k].B)
+		out[k].B = nil
+		whole := bits.N >> 3
+		if last {
+			whole = len(bits.B)
+		}
+		data := bits.B[:whole]
+		for len(data) >= 255 || last && len(data) > 0 {
 			n := min(255, len(data))
 			b.WriteByte(byte(n))
 			b.Write(data[:n])
 			data = data[n:]
 		}
-		b.WriteByte(0)
+		if last {
+			b.WriteByte(0)
+		} else {
+			// Keep what is left at the front.
+			done := whole - len(data)
+			bits.B = bits.B[:copy(bits.B, bits.B[done:])]
+			bits.N -= 8 * done
+		}
 		if b.Len() > 1<<16 {
 			if _, err := w.Write(b.Bytes()); err != nil {
 				return err
 			}
 			b.Reset()
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	b.WriteByte(0x3B)
-	_, err := w.Write(b.Bytes())
+	_, err = w.Write(b.Bytes())
 	return err
 }
 

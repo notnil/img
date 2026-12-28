@@ -75,3 +75,23 @@ func SwapRB(dst, src []byte) {
 	}
 	swapScalar(dst[i:], src[i:n])
 }
+
+func opaque(p []byte) bool {
+	i := 0
+	if hasAVX2 && len(p) >= 128 {
+		all := archsimd.BroadcastUint32x8(0xffffffff)
+		rest := archsimd.BroadcastUint32x8(0x00ffffff)
+		ok := true
+		for ; ok && i+128 <= len(p); i += 128 {
+			q := (*[128]byte)(p[i:])
+			a := archsimd.LoadUint8x32Array((*[32]byte)(q[:])).And(archsimd.LoadUint8x32Array((*[32]byte)(q[32:])))
+			b := archsimd.LoadUint8x32Array((*[32]byte)(q[64:])).And(archsimd.LoadUint8x32Array((*[32]byte)(q[96:])))
+			ok = a.And(b).AsUint32x8().Or(rest).Equal(all).ToBits() == 0xff
+		}
+		archsimd.ClearAVXUpperBits()
+		if !ok {
+			return false
+		}
+	}
+	return opaqueScalar(p[i:])
+}

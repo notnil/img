@@ -5,19 +5,26 @@ import (
 	"image/color"
 	"math"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/pix"
 )
 
 const minWork = 1 << 17 // pixels per goroutine
 
-// exact returns m unchanged as a paletted image if it has at most n colours.
-func exact(p []byte, stride, w, h, n int) *image.Paletted {
+// Pixels, histograms and their occupied bins are recycled.
+var (
+	binPool   mem.Pool[bin]
+	pointPool mem.Pool[point]
+)
+
+// exact returns m unchanged as a paletted image, stored in out, if it has at
+// most n colours.
+func exact(out, p []byte, stride, w, h, n int) *image.Paletted {
 	const size = 1024
 	var key [size]uint32
 	var val [size]int16 // index + 1
 	var pal []uint32
-	out := make([]byte, w*h)
 	last, lastIdx := uint32(0), byte(0)
 	have := false
 	for y := range h {
@@ -76,7 +83,7 @@ func histogram(p []byte, stride, w, h, workers int) (pts []point, transparent bo
 	hists := make([][]bin, n)
 	clear := make([]bool, n)
 	par.Each(n, workers, func(i int) {
-		t := make([]bin, 1<<16)
+		t := binPool.Zeroed(1 << 16)
 		for y := h * i / n; y < h*(i+1)/n; y++ {
 			row := p[y*stride:][:4*w]
 			for ; len(row) >= 4; row = row[4:] {
@@ -93,6 +100,16 @@ func histogram(p []byte, stride, w, h, workers int) (pts []point, transparent bo
 		}
 		hists[i] = t
 	})
+	used := 0
+	for i := range 1 << 16 {
+		for _, t := range hists {
+			if t[i].n > 0 {
+				used++
+				break
+			}
+		}
+	}
+	pts = pointPool.Get(used)[:0]
 	for i := range 1 << 16 {
 		var s [4]uint64
 		for _, t := range hists {
@@ -106,6 +123,9 @@ func histogram(p []byte, stride, w, h, workers int) (pts []point, transparent bo
 			f := 1 / float64(s[0])
 			pts = append(pts, point{[3]float32{float32(float64(s[1]) * f), float32(float64(s[2]) * f), float32(float64(s[3]) * f)}, float32(s[0]), uint32(i)})
 		}
+	}
+	for _, t := range hists {
+		binPool.Put(t)
 	}
 	for _, c := range clear {
 		transparent = transparent || c
@@ -279,11 +299,13 @@ func palette(pts []point, n, workers int) *centers {
 	return c
 }
 
-// quantize reduces m to at most n colours.
+// quantize reduces m to at most n colours. The pixels of the result go back to
+// mem.Bytes when it is no longer needed.
 func quantize(m image.Image, n int, dither bool, workers int) *image.Paletted {
 	w, h := m.Bounds().Dx(), m.Bounds().Dy()
 	p, stride, opaque := pix.NRGBA(m)
-	if e := exact(p, stride, w, h, n); e != nil {
+	idx := mem.Bytes.Get(w * h)
+	if e := exact(idx, p, stride, w, h, n); e != nil {
 		return e
 	}
 	pts, transparent := histogram(p, stride, w, h, workers)
@@ -292,8 +314,10 @@ func quantize(m image.Image, n int, dither bool, workers int) *image.Paletted {
 	if transparent {
 		colors = max(1, n-1)
 	}
-	out := &image.Paletted{Pix: make([]byte, w*h), Stride: w, Rect: image.Rect(0, 0, w, h)}
+	out := &image.Paletted{Pix: idx, Stride: w, Rect: image.Rect(0, 0, w, h)}
+	defer pointPool.Put(pts)
 	if len(pts) == 0 {
+		clear(idx)
 		out.Palette = color.Palette{color.RGBA{}}
 		return out
 	}
@@ -308,7 +332,8 @@ func quantize(m image.Image, n int, dither bool, workers int) *image.Paletted {
 		out.Palette = append(out.Palette, color.RGBA{})
 	}
 
-	lut := make([]uint8, 1<<16)
+	lut := mem.Bytes.Get(1 << 16)
+	defer mem.Bytes.Put(lut)
 	par.Rows(len(pts), 1024, workers, func(lo, hi int) {
 		for i := lo; i < hi; i++ {
 			lut[pts[i].bin] = uint8(c.nearest(pts[i].c))

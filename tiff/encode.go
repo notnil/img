@@ -11,6 +11,7 @@ import (
 	"github.com/notnil/img/internal/ccitt"
 	"github.com/notnil/img/internal/flate"
 	"github.com/notnil/img/internal/lzw"
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/pix"
 )
@@ -127,7 +128,7 @@ func newSource(m image.Image, comp Compression) source {
 		copyRow(m.Pix, m.Stride, 4*s.w)
 		return s
 	case *image.RGBA:
-		if !m.Opaque() {
+		if !pix.OpaqueRows(m.Pix, m.Stride, s.w, s.h) {
 			s.spp, s.extra = 4, 1
 			copyRow(m.Pix, m.Stride, 4*s.w)
 			return s
@@ -249,22 +250,11 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	for i := range n {
 		counts[i] = uint32(rowBytes * min(rps, s.h-i*rps))
 	}
-	var body []byte
 	if comp == compNone {
-		// Sizes are known, so the strips are laid out in one buffer.
+		// Sizes are known, so the rows can be written as they are converted.
 		total := rowBytes * s.h
 		if uint64(total)+1<<20 > math.MaxUint32 {
 			return errors.New("tiff: image too large")
-		}
-		if s.direct != nil && s.stride == rowBytes {
-			body = s.direct[:total]
-		} else {
-			body = make([]byte, total)
-			par.Rows(s.h, 1+(1<<18)/rowBytes, workers, func(lo, hi int) {
-				for y := lo; y < hi; y++ {
-					s.row(body[y*rowBytes:(y+1)*rowBytes], y)
-				}
-			})
 		}
 		for i := range n {
 			offsets[i] = uint32(off)
@@ -274,7 +264,8 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 		par.Each(n, workers, func(i int) {
 			y0 := i * rps
 			rows := min(rps, s.h-y0)
-			raw := make([]byte, rows*rowBytes)
+			raw := mem.Bytes.Get(rows * rowBytes)
+			defer mem.Bytes.Put(raw)
 			for y := range rows {
 				row := raw[y*rowBytes : (y+1)*rowBytes]
 				s.row(row, y0+y)
@@ -282,21 +273,23 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 					predict(row, s.spp, s.bps)
 				}
 			}
-			var out []byte
+			// Room for the worst case, which is LZW with 12 bits for a byte.
+			out := mem.Bytes.Get(len(raw)*3/2 + 1024)[:0]
 			switch comp {
 			case compLZW:
-				out = lzw.EncodeTIFF(make([]byte, 0, len(raw)/2+64), raw)
+				out = lzw.EncodeTIFF(out, raw)
 			case compDeflate:
-				out = flate.Compress(nil, raw, level, 1)
+				out = flate.Compress(out, raw, level, 1)
 			case compG4:
-				out = ccitt.EncodeGroup4(nil, raw, rowBytes, s.w)
+				out = ccitt.EncodeGroup4(out, raw, rowBytes, s.w)
 			default:
-				out = make([]byte, 0, len(raw)/2+64)
 				for y := range rows {
 					out = packBits(out, raw[y*rowBytes:(y+1)*rowBytes])
 				}
 			}
-			strips[i] = out
+			strips[i] = mem.Bytes.Get(len(out))
+			copy(strips[i], out)
+			mem.Bytes.Put(out)
 		})
 		for i, p := range strips {
 			offsets[i], counts[i] = uint32(off), uint32(len(p))
@@ -313,14 +306,16 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	if _, err := w.Write(head); err != nil {
 		return err
 	}
-	if body != nil {
-		if _, err := w.Write(body); err != nil {
+	if comp == compNone {
+		if err := s.write(w, rowBytes, workers); err != nil {
 			return err
 		}
-	}
-	for _, p := range strips {
-		if _, err := w.Write(p); err != nil {
-			return err
+	} else {
+		for _, p := range strips {
+			if _, err := w.Write(p); err != nil {
+				return err
+			}
+			mem.Bytes.Put(p)
 		}
 	}
 
@@ -357,6 +352,30 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	}
 	_, err := w.Write(d.bytes(pad, off))
 	return err
+}
+
+// write sends all rows to w without compression. They are converted in pieces
+// that stay in the processor cache.
+func (s *source) write(w io.Writer, rowBytes, workers int) error {
+	if s.direct != nil && s.stride == rowBytes {
+		_, err := w.Write(s.direct[:rowBytes*s.h])
+		return err
+	}
+	step := max(1, 1<<20/rowBytes)
+	buf := mem.Bytes.Get(min(step, s.h) * rowBytes)
+	defer mem.Bytes.Put(buf)
+	for y0 := 0; y0 < s.h; y0 += step {
+		n := min(step, s.h-y0)
+		par.Rows(n, 1+(1<<17)/rowBytes, workers, func(lo, hi int) {
+			for y := lo; y < hi; y++ {
+				s.row(buf[y*rowBytes:(y+1)*rowBytes], y0+y)
+			}
+		})
+		if _, err := w.Write(buf[:n*rowBytes]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type entry struct {

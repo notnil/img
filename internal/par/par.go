@@ -67,3 +67,54 @@ func Each(n, limit int, fn func(i int)) {
 	run()
 	wg.Wait()
 }
+
+// Ordered calls work(i) for every i in [0, n) on at most Workers(limit)
+// goroutines, and emit(i) for each result in order on the calling goroutine.
+// Work stays at most a few items ahead of emit, which bounds the memory that
+// waiting results take. It stops at the first error of emit and returns it.
+func Ordered(n, limit int, work func(i int), emit func(i int) error) error {
+	w := min(Workers(limit), n)
+	if w <= 1 {
+		for i := range n {
+			work(i)
+			if err := emit(i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	ready := make([]chan struct{}, 2*w) // for item i at i modulo the length
+	free := make(chan struct{}, len(ready))
+	for i := range ready {
+		ready[i] = make(chan struct{}, 1)
+		free <- struct{}{}
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range w {
+		wg.Go(func() {
+			for range free {
+				i := int(next.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				work(i)
+				ready[i%len(ready)] <- struct{}{}
+			}
+		})
+	}
+	var err error
+	for i := range n {
+		<-ready[i%len(ready)]
+		if err = emit(i); err != nil {
+			break
+		}
+		free <- struct{}{}
+	}
+	if err != nil {
+		next.Store(int64(n))
+	}
+	close(free)
+	wg.Wait()
+	return err
+}

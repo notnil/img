@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/notnil/img/internal/huff"
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -111,61 +112,73 @@ var compressors = sync.Pool{New: func() any {
 	return &compressor{tokens: make([]uint32, 0, blockTokens+8)}
 }}
 
-// Compress appends a complete zlib stream holding data to dst. Large inputs
-// are split into chunks compressed on up to workers goroutines, each primed
-// with the preceding window, so the output is one ordinary zlib stream.
-func Compress(dst, data []byte, level Level, workers int) []byte {
-	flevel := byte(0x01)
-	switch level {
-	case Default:
-		flevel = 0x9c
-	case Best:
-		flevel = 0xda
-	}
-	dst = append(dst, 0x78, flevel)
-	n := max(1, (len(data)+chunkSize/2)/chunkSize)
-	if n == 1 {
-		dst = CompressChunk(dst, data, 0, level, true)
-		return binary.BigEndian.AppendUint32(dst, Adler32(1, data))
-	}
+// Source gives access to the input of Stream. Read returns the bytes from lo to
+// hi, after skip bytes that come before them, and is called from several
+// goroutines. Done takes the slice back.
+type Source interface {
+	Read(lo, hi int) (p []byte, skip int)
+	Done(p []byte)
+}
+
+type plain []byte
+
+func (p plain) Read(lo, hi int) ([]byte, int) { return p[lo:hi], 0 }
+func (p plain) Done([]byte)                   {}
+
+// Stream compresses size bytes of src into one zlib stream. The input is split
+// into chunks compressed on up to workers goroutines, each primed with the
+// preceding window. emit gets the pieces of the output in order; they are only
+// valid during the call.
+func Stream(src Source, size int, level Level, workers int, emit func(p []byte, last bool) error) error {
+	n := max(1, (size+chunkSize/2)/chunkSize)
 	type part struct {
-		out   *[]byte
+		out   []byte
 		adler uint32
 		size  int
 	}
 	parts := make([]part, n)
-	par.Each(n, workers, func(i int) {
+	sum := uint32(1)
+	return par.Ordered(n, workers, func(i int) {
 		lo, hi := i*chunkSize, (i+1)*chunkSize
 		if i == n-1 {
-			hi = len(data)
+			hi = size
 		}
-		buf := outBufs.Get().(*[]byte)
-		*buf = CompressChunk((*buf)[:0], data[:hi], lo, level, i == n-1)
-		parts[i] = part{buf, Adler32(1, data[lo:hi]), hi - lo}
-	})
-	total := 4
-	for _, p := range parts {
-		total += len(*p.out)
-	}
-	if cap(dst)-len(dst) < total {
-		grown := make([]byte, len(dst), len(dst)+total)
-		copy(grown, dst)
-		dst = grown
-	}
-	sum := uint32(1)
-	for _, p := range parts {
-		dst = append(dst, *p.out...)
+		start := max(0, lo-windowSize)
+		data, skip := src.Read(start, hi)
+		start = skip + lo - start
+		buf := mem.Bytes.Get(hi - lo + (hi-lo)/256 + 1024)[:0] // enough for stored data
+		if i == 0 {
+			buf = append(buf, 0x78, [...]byte{Store: 0x01, Fast: 0x01, Default: 0x9c, Best: 0xda}[level])
+		}
+		buf = CompressChunk(buf, data, start, level, i == n-1)
+		parts[i] = part{buf, Adler32(1, data[start:]), hi - lo}
+		src.Done(data)
+	}, func(i int) error {
+		p := &parts[i]
 		sum = adlerCombine(sum, p.adler, p.size)
-		outBufs.Put(p.out)
-	}
-	return binary.BigEndian.AppendUint32(dst, sum)
+		if i == n-1 {
+			p.out = binary.BigEndian.AppendUint32(p.out, sum)
+		}
+		err := emit(p.out, i == n-1)
+		mem.Bytes.Put(p.out)
+		p.out = nil
+		return err
+	})
 }
 
-var outBufs = sync.Pool{New: func() any { return new([]byte) }}
+// Compress appends a complete zlib stream holding data to dst.
+func Compress(dst, data []byte, level Level, workers int) []byte {
+	Stream(plain(data), len(data), level, workers, func(p []byte, _ bool) error {
+		dst = append(dst, p...)
+		return nil
+	})
+	return dst
+}
 
 // CompressChunk appends raw DEFLATE blocks for data[start:] to dst, using
 // data[:start] as history. Unless final is set the output ends with an empty
-// stored block so that further chunks can follow on a byte boundary.
+// stored block so that further chunks can follow on a byte boundary. When dst
+// is too small it goes to mem.Bytes, so the caller must not use it again.
 func CompressChunk(dst, data []byte, start int, level Level, final bool) []byte {
 	if level == Store {
 		return storeAll(dst, data[start:], final)
@@ -225,8 +238,9 @@ func storeAll(dst, data []byte, final bool) []byte {
 
 func (c *compressor) reserve(n int) {
 	if cap(c.dst)-len(c.dst) < n+8 {
-		grown := make([]byte, len(c.dst), 2*cap(c.dst)+n+8)
+		grown := mem.Bytes.Get(2*cap(c.dst) + n + 8)[:len(c.dst)]
 		copy(grown, c.dst)
+		mem.Bytes.Put(c.dst)
 		c.dst = grown
 	}
 }

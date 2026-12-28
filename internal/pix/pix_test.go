@@ -34,3 +34,22 @@ func TestKernels(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkSqueeze(b *testing.B) {
+	src, dst := make([]byte, 4<<16), make([]byte, 3<<16)
+	b.SetBytes(4 << 16)
+	for b.Loop() {
+		Squeeze(dst, src, false)
+	}
+}
+
+func BenchmarkOpaque(b *testing.B) {
+	src := make([]byte, 4<<16)
+	SetOpaque(src)
+	b.SetBytes(4 << 16)
+	for b.Loop() {
+		if !Opaque(src, 1<<16) {
+			b.Fatal("not opaque")
+		}
+	}
+}

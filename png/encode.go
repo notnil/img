@@ -6,10 +6,10 @@ import (
 	"image"
 	"image/color"
 	"io"
-	"sync"
 
 	"github.com/notnil/img/internal/flate"
-	"github.com/notnil/img/internal/par"
+	"github.com/notnil/img/internal/mem"
+	"github.com/notnil/img/internal/pix"
 )
 
 // Level trades encoding speed for file size.
@@ -51,17 +51,6 @@ type source struct {
 	fill func(dst []byte, y int)
 }
 
-var scratch = sync.Pool{New: func() any { return new([]byte) }}
-
-func getScratch(n int) *[]byte {
-	p := scratch.Get().(*[]byte)
-	if cap(*p) < n {
-		*p = make([]byte, n)
-	}
-	*p = (*p)[:n]
-	return p
-}
-
 // Encode writes m to w in PNG format. Alpha is dropped when m reports itself
 // opaque.
 func Encode(w io.Writer, m image.Image, o *Options) error {
@@ -77,10 +66,6 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	if err != nil {
 		return err
 	}
-
-	filtered := getScratch((src.rowLen + 1) * src.h)
-	defer scratch.Put(filtered)
-	src.filter(*filtered, opt)
 
 	head := make([]byte, 0, 1200)
 	head = append(head, signature...)
@@ -105,27 +90,22 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	case Store:
 		level = flate.Store
 	}
-	out := scratch.Get().(*[]byte)
-	defer scratch.Put(out)
-	*out = append((*out)[:0], "\x00\x00\x00\x00IDAT"...)
-	*out = flate.Compress(*out, *filtered, level, opt.Workers)
-	if len(*out)-8 <= 1<<31-1 {
-		binary.BigEndian.PutUint32(*out, uint32(len(*out)-8))
-		*out = binary.BigEndian.AppendUint32(*out, crc32.ChecksumIEEE((*out)[4:]))
-		*out = append(*out, "\x00\x00\x00\x00IEND\xaeB`\x82"...)
-		_, err = w.Write(*out)
-		return err
-	}
-	// Gigantic images need several IDAT chunks.
-	for rest := (*out)[8:]; len(rest) > 0; {
-		n := min(len(rest), 1<<30)
-		if _, err := w.Write(appendChunk(nil, "IDAT", rest[:n])); err != nil {
-			return err
+	f := &filtered{source: src, level: opt.Level, stride: src.rowLen + 1}
+	return flate.Stream(f, f.stride*src.h, level, opt.Workers, func(p []byte, last bool) error {
+		var lead [8]byte
+		binary.BigEndian.PutUint32(lead[:], uint32(len(p)))
+		copy(lead[4:], "IDAT")
+		tail := binary.BigEndian.AppendUint32(make([]byte, 0, 16), crc32.Update(crc32.ChecksumIEEE(lead[4:]), crc32.IEEETable, p))
+		if last {
+			tail = append(tail, "\x00\x00\x00\x00IEND\xaeB`\x82"...)
 		}
-		rest = rest[n:]
-	}
-	_, err = w.Write(appendChunk(nil, "IEND", nil))
-	return err
+		for _, b := range [][]byte{lead[:], p, tail} {
+			if _, err := w.Write(b); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func appendChunk(dst []byte, typ string, body []byte) []byte {
@@ -172,22 +152,22 @@ func newSource(m image.Image) (*source, error) {
 		s.ct, s.depth = ctGray, 16
 		s.direct, s.stride = m.Pix[m.PixOffset(x0, y0):], m.Stride
 	case *image.NRGBA:
-		pix := m.Pix[m.PixOffset(x0, y0):]
-		if m.Opaque() {
+		p := m.Pix[m.PixOffset(x0, y0):]
+		if pix.OpaqueRows(p, m.Stride, w, s.h) {
 			s.ct = ctRGB
-			s.fill = func(dst []byte, y int) { packRGB(dst, pix[y*m.Stride:][:4*w]) }
+			s.fill = func(dst []byte, y int) { packRGB(dst, p[y*m.Stride:][:4*w]) }
 		} else {
 			s.ct = ctRGBA
-			s.direct, s.stride = pix, m.Stride
+			s.direct, s.stride = p, m.Stride
 		}
 	case *image.RGBA:
-		pix := m.Pix[m.PixOffset(x0, y0):]
-		if m.Opaque() {
+		p := m.Pix[m.PixOffset(x0, y0):]
+		if pix.OpaqueRows(p, m.Stride, w, s.h) {
 			s.ct = ctRGB
-			s.fill = func(dst []byte, y int) { packRGB(dst, pix[y*m.Stride:][:4*w]) }
+			s.fill = func(dst []byte, y int) { packRGB(dst, p[y*m.Stride:][:4*w]) }
 		} else {
 			s.ct = ctRGBA
-			s.fill = func(dst []byte, y int) { unpremultiply(dst, pix[y*m.Stride:][:4*w]) }
+			s.fill = func(dst []byte, y int) { unpremultiply(dst, p[y*m.Stride:][:4*w]) }
 		}
 	case *image.NRGBA64:
 		pix := m.Pix[m.PixOffset(x0, y0):]
@@ -317,47 +297,59 @@ func packBits(dst, src []byte, depth int) {
 	}
 }
 
-// filter writes all filtered rows, each led by its filter type, to out.
-func (s *source) filter(out []byte, opt Options) {
+// filtered is the stream of filtered rows, each led by its filter type. Rows
+// are filtered when they are read.
+type filtered struct {
+	*source
+	level  Level
+	stride int
+}
+
+func (f *filtered) Read(from, to int) ([]byte, int) {
+	lo, hi := from/f.stride, (to+f.stride-1)/f.stride
+	out := mem.Bytes.Get((hi - lo) * f.stride)
+	f.filter(out, lo, hi)
+	return out[:to-lo*f.stride], from - lo*f.stride
+}
+
+func (f *filtered) Done(p []byte) { mem.Bytes.Put(p) }
+
+// filter writes the filtered rows lo to hi to out.
+func (f *filtered) filter(out []byte, lo, hi int) {
+	s, n := f.source, f.rowLen
 	bpp := max(1, s.channels()*s.depth/8)
-	stride := s.rowLen + 1
-	adaptive := opt.Level != Store && s.ct != ctPalette && s.depth >= 8
-	par.Rows(s.h, max(1, minWork/stride), opt.Workers, func(lo, hi int) {
-		var buf *[]byte
-		n := s.rowLen
-		buf = getScratch(4 * n)
-		defer scratch.Put(buf)
-		prev, cur := (*buf)[:n:n], (*buf)[n:2*n:2*n]
-		best, trial := (*buf)[2*n:3*n:3*n], (*buf)[3*n:4*n:4*n]
-		row := func(dst []byte, y int) []byte {
-			if s.direct != nil {
-				return s.direct[y*s.stride:][:n]
-			}
-			s.fill(dst, y)
-			return dst
+	adaptive := f.level != Store && s.ct != ctPalette && s.depth >= 8
+	buf := mem.Bytes.Get(4 * n)
+	defer mem.Bytes.Put(buf)
+	prev, cur := buf[:n:n], buf[n:2*n:2*n]
+	best, trial := buf[2*n:3*n:3*n], buf[3*n:4*n:4*n]
+	row := func(dst []byte, y int) []byte {
+		if s.direct != nil {
+			return s.direct[y*s.stride:][:n]
 		}
-		if lo > 0 {
-			prev = row(prev, lo-1)
+		s.fill(dst, y)
+		return dst
+	}
+	if lo > 0 {
+		prev = row(prev, lo-1)
+	} else {
+		clear(prev)
+	}
+	for y := lo; y < hi; y++ {
+		cur = row(cur, y)
+		dst := out[(y-lo)*f.stride:][:f.stride]
+		if !adaptive {
+			dst[0] = ftNone
+			copy(dst[1:], cur)
 		} else {
-			clear(prev)
+			dst[0] = s.choose(best, trial, cur, prev, bpp, f.level, dst[1:])
 		}
-		for y := lo; y < hi; y++ {
-			cur = row(cur, y)
-			dst := out[y*stride:][:stride]
-			if !adaptive {
-				dst[0] = ftNone
-				copy(dst[1:], cur)
-			} else {
-				ft := s.choose(best, trial, cur, prev, bpp, opt.Level, dst[1:])
-				dst[0] = ft
-			}
-			if s.direct != nil {
-				prev = cur
-			} else {
-				prev, cur = cur, prev
-			}
+		if s.direct != nil {
+			prev = cur
+		} else {
+			prev, cur = cur, prev
 		}
-	})
+	}
 }
 
 // choose filters cur into dst with the filter whose residuals have the

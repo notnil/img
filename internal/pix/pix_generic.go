@@ -11,3 +11,5 @@ func Squeeze(dst, src []byte, swap bool) { squeezeScalar(dst, src, swap) }
 
 // SwapRB copies 4-byte pixels, exchanging the first and third channels.
 func SwapRB(dst, src []byte) { swapScalar(dst, src) }
+
+func opaque(p []byte) bool { return opaqueScalar(p) }

@@ -1,75 +1,73 @@
 package jpeg
 
 import (
+	"io"
 	"math/bits"
-	"slices"
-	"sync"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
 // progPass is one scan of a progressive file.
 type progPass struct {
-	comp   int // -1 for all components interleaved
+	comp   int
 	ss, se int
 	ah, al uint
 }
 
-// encodeProgressive writes the scans of a progressive image, using the scan
-// script that libjpeg generates by default.
-func (e *encoder) encodeProgressive(out []byte) []byte {
-	script := []progPass{
-		{-1, 0, 0, 0, 1},
-		{0, 1, 5, 0, 2},
-		{2, 1, 63, 0, 1},
-		{1, 1, 63, 0, 1},
-		{0, 6, 63, 0, 2},
-		{0, 1, 63, 2, 1},
-		{-1, 0, 0, 1, 0},
-		{2, 1, 63, 1, 0},
-		{1, 1, 63, 1, 0},
-		{0, 1, 63, 1, 0},
-	}
-	if e.nComp == 1 {
-		script = []progPass{{-1, 0, 0, 0, 1}, {0, 1, 5, 0, 2}, {0, 6, 63, 0, 2}, {0, 1, 63, 2, 1}, {-1, 0, 0, 1, 0}, {0, 1, 63, 1, 0}}
+// encodeProgressive writes the scans of a progressive image and the end marker.
+// Like mozjpeg and jpegli, it sends DC values and the lowest frequencies at
+// once, where refining them later costs more than it saves.
+func (e *encoder) encodeProgressive(w io.Writer) error {
+	bands := [][4]int{{0, 0, 0, 0}, {1, 2, 0, 0}, {3, 63, 0, 2}, {3, 63, 2, 1}, {3, 63, 1, 0}}
+	var script []progPass
+	for _, b := range bands {
+		for c := range e.nComp {
+			script = append(script, progPass{c, b[0], b[1], uint(b[2]), uint(b[3])})
+		}
 	}
 	coefs := e.transformAll()
 	defer coefPool.Put(coefs)
 
 	results := make([][]byte, len(script))
-	par.Each(len(script), e.opt.Workers, func(i int) {
+	return par.Ordered(len(script), e.opt.Workers, func(i int) {
 		results[i] = e.progScan(*coefs, script[i])
+		if i == len(script)-1 {
+			results[i] = append(results[i], 0xff, mEOI)
+		}
+	}, func(i int) error {
+		_, err := w.Write(results[i])
+		mem.Bytes.Put(results[i])
+		results[i] = nil
+		return err
 	})
-	for _, r := range results {
-		out = append(out, r...)
-	}
-	return out
 }
 
-// symbol stream entries: code symbol | extra bits<<8 | count<<24. A symbol of
-// noSymbol writes only raw bits.
+// progCoder collects the codes of a scan until their frequencies are known.
+// Each entry is a symbol, up to 16 bits that follow it and their number:
+// symbol | bits<<8 | number<<24. With rawOnly set there is no symbol.
 type progCoder struct {
 	syms   []uint32
-	raw    []uint32 // bits following the entry with the same index
 	eobRun int
 	corr   []uint8 // correction bits owed after the pending EOB run
 	hist   histogram
 }
 
-type progState struct {
-	pc    [2]progCoder
-	order []uint8
-	bits  []byte
-}
-
-var progPool = sync.Pool{New: func() any { return new(progState) }}
-
 const rawOnly = 1 << 31
+
+func (p *progCoder) add(v uint32) {
+	if len(p.syms) == cap(p.syms) {
+		g := mem.Uint32.Get(2*len(p.syms) + 1024)[:len(p.syms)]
+		copy(g, p.syms)
+		mem.Uint32.Put(p.syms)
+		p.syms = g
+	}
+	p.syms = append(p.syms, v)
+}
 
 func (p *progCoder) sym(s uint8, extra uint32, n uint) {
 	p.hist[s]++
-	p.syms = append(p.syms, uint32(s)|uint32(n)<<24)
-	p.raw = append(p.raw, extra)
+	p.add(uint32(s) | extra<<8 | uint32(n)<<24)
 }
 
 func (p *progCoder) bitsOnly(b []uint8) {
@@ -79,8 +77,7 @@ func (p *progCoder) bitsOnly(b []uint8) {
 		for _, x := range b[:k] {
 			v = v<<1 | uint32(x)
 		}
-		p.syms = append(p.syms, rawOnly|uint32(k)<<24)
-		p.raw = append(p.raw, v)
+		p.add(rawOnly | v<<8 | uint32(k)<<24)
 		b = b[k:]
 	}
 }
@@ -95,142 +92,78 @@ func (p *progCoder) flushEOB() {
 	}
 }
 
+// progScan returns the tables and data of one scan.
 func (e *encoder) progScan(coefs [][64]int16, s progPass) []byte {
-	luma := e.hs * e.vs
-	var out []byte
-	header := func(comps ...byte) {
-		out = append(out, 0xff, mSOS, 0, byte(6+len(comps)), byte(len(comps)/2))
-		out = append(out, comps...)
-		out = append(out, byte(s.ss), byte(s.se), byte(s.ah<<4|s.al))
+	// Blocks in raster order, without the padding.
+	h, v, base := 1, 1, e.hs*e.vs+s.comp-1
+	id := byte(1) // chroma tables
+	if s.comp == 0 {
+		h, v, base, id = e.hs, e.vs, 0, 0
 	}
-	if s.comp < 0 && s.ah > 0 {
-		// DC refinement: one raw bit per block.
-		var w bitWriter
-		for i := range coefs {
-			w.bb = w.bb<<1 | uint64(uint16(coefs[i][0])>>s.al&1)
-			if w.n++; w.n == 8 {
-				w.b = append(w.b, byte(w.bb))
-				w.n = 0
+	bw := (e.w*h + 8*e.hs - 1) / (8 * e.hs)
+	bh := (e.h*v + 8*e.vs - 1) / (8 * e.vs)
+	p := &progCoder{syms: mem.Uint32.Get(2*bw*bh + 256)[:0], corr: make([]uint8, 0, 1024)}
+	pred := int32(0)
+	for by := range bh {
+		for bx := range bw {
+			b := &coefs[(by/v*e.mx+bx/h)*e.blocks+base+by%v*h+bx%h]
+			switch {
+			case s.se == 0:
+				v := int32(b[0])
+				d := v - pred
+				pred = v
+				n := uint(bits.Len32(uint32(max(d, -d))))
+				p.sym(uint8(n), uint32(d+d>>31)&(1<<n-1), n)
+			case s.ah == 0:
+				p.first(b, s)
+			default:
+				p.refine(b, s)
 			}
 		}
-		w.finish()
-		if e.nComp == 3 {
-			header(1, 0, 2, 0, 3, 0)
-		} else {
-			header(1, 0)
-		}
-		t := stuffer{out: out}
-		t.add(w.b, w.bits)
-		t.flush()
-		return t.out
 	}
+	p.flushEOB()
 
-	ps := progPool.Get().(*progState)
-	defer progPool.Put(ps)
-	pc := &ps.pc // chroma DC has its own table
-	for t := range pc {
-		pc[t] = progCoder{syms: pc[t].syms[:0], raw: pc[t].raw[:0], corr: pc[t].corr[:0]}
+	spec := p.hist.spec()
+	codes := spec.codes()
+	size := 0 // in bits
+	for i, n := range p.hist {
+		size += int(n) * int(codes[i]&31)
 	}
-	var order []uint8
-	if s.comp < 0 {
-		var pred [3]int32
-		order = slices.Grow(ps.order[:0], len(coefs))
-		for i := range coefs {
-			k := i % e.blocks
-			c, t := 0, 0
-			if k >= luma {
-				c, t = 1+k-luma, 1
-			}
-			v := int32(coefs[i][0]) >> s.al
-			d := v - pred[c]
-			pred[c] = v
-			n := uint(bits.Len32(uint32(max(d, -d))))
-			pc[t].sym(uint8(n), uint32(d+d>>31)&(1<<n-1), n)
-			order = append(order, uint8(t))
-		}
-	} else {
-		// Blocks in raster order, without the padding.
-		h, v, base := 1, 1, luma+s.comp-1
-		if s.comp == 0 {
-			h, v, base = e.hs, e.vs, 0
-		}
-		bw := (e.w*h + 8*e.hs - 1) / (8 * e.hs)
-		bh := (e.h*v + 8*e.vs - 1) / (8 * e.vs)
-		p := &pc[0]
-		for by := range bh {
-			for bx := range bw {
-				b := &coefs[(by/v*e.mx+bx/h)*e.blocks+base+by%v*h+bx%h]
-				if s.ah == 0 {
-					p.first(b, s)
-				} else {
-					p.refine(b, s)
-				}
-			}
-		}
-		p.flushEOB()
+	for _, x := range p.syms {
+		size += int(x >> 24 & 31)
 	}
-
-	if order != nil {
-		ps.order = order
-	}
-	var codes [2]codeTable
-	id := byte(0)
-	if s.comp >= 0 {
-		id = 0x10
-		if s.comp > 0 {
-			id = 0x11
-		}
-	}
-	for t := range pc {
-		if len(pc[t].syms) == 0 {
-			continue
-		}
-		spec := pc[t].hist.spec()
-		codes[t] = spec.codes()
-		out = e.appendDHT(out, id+byte(t), &spec)
-	}
-	if s.comp < 0 {
-		if e.nComp == 3 {
-			header(1, 0, 2, 0x10, 3, 0x10)
-		} else {
-			header(1, 0)
-		}
-	} else {
-		header(byte(s.comp+1), id&15)
-	}
-	w := bitWriter{b: ps.bits[:0]}
-	put := func(p *progCoder, i int, c *codeTable) {
-		x := p.syms[i]
-		n := uint(x >> 24 & 31)
+	out := mem.Bytes.Get(size/8 + size/1024 + 1024)[:0]
+	out = e.appendDHT(out, id|byte(min(s.se, 1)<<4), &spec)
+	out = append(out, 0xff, mSOS, 0, 8, 1, byte(s.comp+1), id<<4|id, byte(s.ss), byte(s.se), byte(s.ah<<4|s.al))
+	var bb uint64
+	var bn uint
+	for _, x := range p.syms {
 		if x&rawOnly == 0 {
-			e := c[uint8(x)]
-			w.bb = w.bb<<(e&31) | uint64(e>>8)
-			w.n += uint(e & 31)
+			c := codes[uint8(x)]
+			bb = bb<<(c&31) | uint64(c>>8)
+			bn += uint(c & 31)
 		}
-		w.bb = w.bb<<n | uint64(p.raw[i])
-		w.n += n
-		for w.n >= 8 {
-			w.n -= 8
-			w.b = append(w.b, byte(w.bb>>w.n))
-		}
-	}
-	if order != nil {
-		var at [2]int
-		for _, t := range order {
-			put(&pc[t], at[t], &codes[t])
-			at[t]++
-		}
-	} else {
-		for i := range pc[0].syms {
-			put(&pc[0], i, &codes[0])
+		n := uint(x >> 24 & 31)
+		bb = bb<<n | uint64(x>>8&0xffff)
+		bn += n
+		for bn >= 8 {
+			bn -= 8
+			c := byte(bb >> bn)
+			out = append(out, c)
+			if c == 0xff {
+				out = append(out, 0)
+			}
 		}
 	}
-	w.finish()
-	ps.bits = w.b
-	t := stuffer{out: slices.Grow(out, len(w.b)+len(w.b)/64+64)}
-	t.add(w.b, w.bits)
-	t.flush()
-	return t.out
+	mem.Uint32.Put(p.syms)
+	if bn > 0 {
+		c := byte(bb<<(8-bn)) | 0xff>>bn
+		out = append(out, c)
+		if c == 0xff {
+			out = append(out, 0)
+		}
+	}
+	return out
 }
 
 func (p *progCoder) first(b *[64]int16, s progPass) {

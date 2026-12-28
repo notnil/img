@@ -6,14 +6,16 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/notnil/img/internal/par"
 )
 
 // Opaque reports whether every alpha byte of n RGBA pixels is 0xff.
-func Opaque(p []byte, n int) bool {
-	p = p[:4*n]
+func Opaque(p []byte, n int) bool { return opaque(p[:4*n]) }
+
+func opaqueScalar(p []byte) bool {
 	const m = 0xff000000ff000000
 	for len(p) >= 32 {
 		q := p[:32]
@@ -30,13 +32,17 @@ func Opaque(p []byte, n int) bool {
 	return true
 }
 
-func opaqueRows(pix []byte, stride, w, h int) bool {
-	for y := range h {
-		if !Opaque(pix[y*stride:], w) {
-			return false
+// OpaqueRows reports whether an image of 4-byte pixels has no transparency.
+func OpaqueRows(pix []byte, stride, w, h int) bool {
+	var clear atomic.Bool
+	par.Rows(h, max(1, 1<<20/w), 0, func(lo, hi int) {
+		for y := lo; y < hi && !clear.Load(); y++ {
+			if !Opaque(pix[y*stride:], w) {
+				clear.Store(true)
+			}
 		}
-	}
-	return true
+	})
+	return !clear.Load()
 }
 
 // NRGBA returns m as 8-bit non-premultiplied pixels with its origin at the
@@ -51,10 +57,10 @@ func NRGBA(m image.Image) (p []byte, stride int, opaque bool) {
 	switch m := m.(type) {
 	case *image.NRGBA:
 		p = m.Pix[m.PixOffset(b.Min.X, b.Min.Y):]
-		return p, m.Stride, opaqueRows(p, m.Stride, w, h)
+		return p, m.Stride, OpaqueRows(p, m.Stride, w, h)
 	case *image.RGBA:
 		p = m.Pix[m.PixOffset(b.Min.X, b.Min.Y):]
-		if opaqueRows(p, m.Stride, w, h) {
+		if OpaqueRows(p, m.Stride, w, h) {
 			return p, m.Stride, true
 		}
 	}
@@ -82,7 +88,7 @@ func NRGBA(m image.Image) (p []byte, stride int, opaque bool) {
 			draw.Draw(out, r, m, image.Pt(b.Min.X, b.Min.Y+lo), draw.Src)
 		}
 	})
-	return out.Pix, out.Stride, opaqueRows(out.Pix, out.Stride, w, h)
+	return out.Pix, out.Stride, OpaqueRows(out.Pix, out.Stride, w, h)
 }
 
 func expandScalar(dst, src []byte, swap bool) {

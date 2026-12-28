@@ -17,6 +17,7 @@ require (
 	github.com/gen2brain/jxl v0.2.3 // indirect
 	github.com/gen2brain/vpx v0.4.1 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
+	github.com/kovidgoyal/jxl v0.0.0-20261221082836-493582abae12 // indirect
 )
 
 replace github.com/notnil/img => ../

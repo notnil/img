@@ -71,10 +71,16 @@ def decode(fmt, data):
         im = Image.open(io.BytesIO(data))
         return im if im.mode in ("RGBA", "L", "I;16") else im.convert("RGBA" if "transparency" in im.info else "RGB")
     a = {"qoi": ic.qoi_decode, "webp": ic.webp_decode, "avif": ic.avif_decode, "jxl": ic.jpegxl_decode}[fmt](data)
+    if fmt == "jxl" and a.ndim == 4 or a.ndim == 3 and a.shape[2] > 4:
+        a = a[0]  # the first frame of an animation
+    if a.dtype.kind == "f":
+        a = np.rint(np.clip(a, 0, 1) * 255).astype(np.uint8)
     if a.dtype != np.uint8:
         top = 65535
         if fmt == "avif":  # samples keep the depth of the file
             top = 4095 if data[data.index(b"av1C") + 6] & 0x20 else 1023
+        if fmt == "jxl":  # likewise, but the header is harder to read
+            top = next(t for t in (1023, 4095, 65535) if a.max() <= t)
         a = np.rint(a * (255 / top)).astype(np.uint8)
     return Image.fromarray(a[..., 0] if a.ndim == 3 and a.shape[2] == 1 else a)
 

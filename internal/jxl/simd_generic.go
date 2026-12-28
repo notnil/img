@@ -1,3 +1,5 @@
+//go:build !(goexperiment.simd && amd64) || nosimd
+
 package jxl
 
 func undoRCTRow(kind int, a, b, c []int32) { undoRCTRowScalar(kind, a, b, c) }

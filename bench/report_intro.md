@@ -22,6 +22,9 @@ format that we know of, on the same five images.
   is over RGB; SSIM is the mean over luma in windows of 8x8.
 - Settings with the same name ask for the same nominal quality, but packages
   understand a quality differently. Judge size and quality together.
+- Encoders write to memory that is set aside before. For opaque pictures the
+  uncompressed TIFF files of x/image hold an alpha channel that ours leave out:
+  theirs are copied as they are, ours are a quarter smaller.
 
 Repeat it with
 

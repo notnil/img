@@ -61,6 +61,7 @@ type Result struct {
 	MPs     float64 `json:"mp_per_s"`
 	Allocs  uint64  `json:"allocs"`
 	Bytes   uint64  `json:"alloc_bytes"`
+	First   uint64  `json:"first_bytes"` // allocated by the first call, when nothing can be recycled
 	Size    int     `json:"size,omitempty"`
 	PSNR    float64 `json:"psnr,omitempty"`
 	SSIM    float64 `json:"ssim,omitempty"`
@@ -68,13 +69,19 @@ type Result struct {
 }
 
 // measure runs fn repeatedly for about d and reports the median time and the
-// mean allocations.
-func measure(d time.Duration, fn func() error) (ms float64, allocs, bytes uint64, err error) {
+// mean allocations. The first call counts apart, as it finds no buffers of
+// earlier calls.
+func (r *Result) measure(d time.Duration, fn func() error) (err error) {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.GC() // sync.Pool keeps its contents through one
+	runtime.ReadMemStats(&before)
 	if err = fn(); err != nil {
 		return
 	}
+	runtime.ReadMemStats(&after)
+	r.First = after.TotalAlloc - before.TotalAlloc
 	runtime.GC()
-	var before, after runtime.MemStats
 	var times []float64
 	runtime.ReadMemStats(&before)
 	start := time.Now()
@@ -91,7 +98,9 @@ func measure(d time.Duration, fn func() error) (ms float64, allocs, bytes uint64
 	runtime.ReadMemStats(&after)
 	n := uint64(len(times))
 	slices.Sort(times)
-	return times[len(times)/2], (after.Mallocs - before.Mallocs) / n, (after.TotalAlloc - before.TotalAlloc) / n, nil
+	r.Millis, r.MPs = times[len(times)/2], r.MPixels/times[len(times)/2]*1000
+	r.Allocs, r.Bytes = (after.Mallocs-before.Mallocs)/n, (after.TotalAlloc-before.TotalAlloc)/n
+	return nil
 }
 
 func main() {
@@ -164,14 +173,13 @@ func main() {
 					}
 					r := Result{Format: c2.format, Lib: c2.lib, Ours: c2.ours, Op: "decode", Setting: in.name, Image: name, MPixels: mp, Size: len(in.data)}
 					var img image.Image
-					ms, a, b, err := measure(*dur, func() (err error) {
+					err := r.measure(*dur, func() (err error) {
 						img, err = safeDecode(c2.decode, in.data)
 						return err
 					})
 					if err != nil {
 						r.Err = err.Error()
 					} else {
-						r.Millis, r.Allocs, r.Bytes, r.MPs = ms, a, b, mp/ms*1000
 						if in.lossy {
 							r.PSNR, r.SSIM = quality(src, img)
 						} else if !same(src, img) {
@@ -186,7 +194,8 @@ func main() {
 					}
 					r := Result{Format: c2.format, Lib: c2.lib, Ours: c2.ours, Op: "encode", Setting: e.name, Image: name, MPixels: mp}
 					var buf bytes.Buffer
-					ms, a, b, err := measure(*dur, func() error {
+					buf.Grow(int(8e6*mp) + 1<<16)
+					err := r.measure(*dur, func() error {
 						buf.Reset()
 						return safeEncode(e.fn, &buf, src)
 					})
@@ -195,7 +204,7 @@ func main() {
 						add(r)
 						continue
 					}
-					r.Millis, r.Allocs, r.Bytes, r.MPs, r.Size = ms, a, b, mp/ms*1000, buf.Len()
+					r.Size = buf.Len()
 					// Judge the output with an independent decoder.
 					img, err := referenceDecode(c2.format, buf.Bytes())
 					if err != nil {

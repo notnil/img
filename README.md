@@ -36,6 +36,21 @@ files, bit for bit. The build tag `nosimd` forces plain Go.
 
 Large images are split over goroutines. The output does not depend on how many.
 
+Encoders and decoders keep their scratch buffers in `sync.Pool`s, so repeated
+calls allocate little more than the result.
+
+## Colour
+
+Decoders return the kind of image that a file holds. For most photographs that
+is `*image.YCbCr`, often with colour at half the resolution. Package `rgb` turns
+it into RGB and interpolates the colour, as browsers and the C libraries do:
+
+```go
+m, err := heic.Decode(r)
+...
+picture := rgb.Convert(m)
+```
+
 ## Formats
 
 | Package | Decoder | Encoder | Not supported |

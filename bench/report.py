@@ -69,11 +69,11 @@ def grid(fmt, op, cell, tail=False, lossy=None):
                 line.append("" if r is None else "fails" if r.get("err") and not r["ms"] else cell(r) + ("*" if r.get("err") else ""))
             if tail:
                 r = found.get(images[1])
-                line += [f"{r['allocs']}", f"{r['alloc_bytes'] / 1e6:.1f}"] if r else ["", ""]
+                line += [f"{r['allocs']}", f"{r['alloc_bytes'] / 1e6:.1f}", f"{r['first_bytes'] / 1e6:.1f}"] if r else ["", "", ""]
             lines.append(line)
     if not lines:
         return ""
-    head = ["Setting", "Library"] + [short(i) for i in images] + (["Allocations", "MB allocated"] if tail else [])
+    head = ["Setting", "Library"] + [short(i) for i in images] + (["Allocations", "MB allocated", "MB first call"] if tail else [])
     return table(head, lines)
 
 
@@ -120,18 +120,19 @@ def verdicts():
 
 def compromises():
     """Collect what is worse by degree: memory, decoded quality, bigger files."""
-    memory, decoded, bigger = {}, {}, {}
+    memory, first, decoded, bigger = {}, {}, {}, {}
     for r in rows:
         others = rivals(r)
         if not others:
             continue
         what = f"{title(r['format'])} {r['op']}"
-        least = min(o["alloc_bytes"] for o in others)
-        m = memory.setdefault(what, [0, 0, []])
-        m[1] += 1
-        if r["alloc_bytes"] > 1.5 * least and r["alloc_bytes"] - least > 1e6:
-            m[0] += 1
-            m[2].append((r["alloc_bytes"] - least) / 1e6)
+        for key, table in ("alloc_bytes", memory), ("first_bytes", first):
+            least = min(o[key] for o in others)
+            m = table.setdefault(what, [0, 0, []])
+            m[1] += 1
+            if r[key] > 1.5 * least and r[key] - least > 1e6:
+                m[0] += 1
+                m[2].append((r[key] - least) / 1e6)
         if not r.get("psnr"):
             continue
         if r["op"] == "decode":
@@ -149,7 +150,7 @@ def compromises():
                 b[0] += 1
                 b[2].append(r["size"] / o["size"])
                 b[3].append(r["psnr"] - o["psnr"])
-    return memory, decoded, bigger
+    return memory, first, decoded, bigger
 
 
 def span(v, form):
@@ -174,11 +175,12 @@ print("Every case where another library is more than 3% faster, or makes a file 
 out = ["| Operation | Setting | Image | What | Ours | Best other | Library |", "|---|---|---|---|---:|---:|---|"]
 print("\n".join(out + ["| " + " | ".join(x) + " |" for x in lost]))
 
-memory, decoded, bigger = compromises()
-print("\nMemory: cases where this library allocates more than 1.5 times as much as the leanest other one, and by how much.\n")
-out = ["| Operation | Cases | MB more |", "|---|---:|---:|"]
-print("\n".join(out + [f"| {k} | {v[0]} of {v[1]} | {span(v[2], '{:.1f}')} |" for k, v in memory.items() if v[0]]))
-print("\nDecoded quality: cases where another decoder gets closer to the original from the same lossy file, by more than 0.1 dB.\n")
+memory, first, decoded, bigger = compromises()
+print("\nMemory: cases where this library allocates more than 1.5 times as much as the leanest other one, and by how much. Repeated calls reuse buffers; the first call has none to reuse.\n")
+for name, cases in ("Repeated calls", memory), ("First call", first):
+    out = [f"| {name} | Cases | MB more |", "|---|---:|---:|"]
+    print("\n".join(out + [f"| {k} | {v[0]} of {v[1]} | {span(v[2], '{:.1f}')} |" for k, v in cases.items() if v[0]]) + "\n")
+print("Decoded quality: cases where another decoder gets closer to the original from the same lossy file, by more than 0.1 dB.\n")
 out = ["| Operation | Cases | dB closer |", "|---|---:|---:|"]
 print("\n".join(out + [f"| {k} | {v[0]} of {v[1]} | {span(v[2], '{:.2f}')} |" for k, v in decoded.items() if v[0]]))
 print("\nBigger files: cases where another encoder makes a file more than 3% smaller for the same setting, but at a lower PSNR. Whether that is a loss depends on the use.\n")

@@ -98,21 +98,28 @@ Embedded ICC profiles are not applied, except in lossy JPEG XL files.
 
 ## Speed
 
-Median speed compared with the fastest other pure Go package we know of for the
-same format, setting and image. 2x means half the time.
+How many times faster this library is than each of the other pure Go packages we
+measured. 2x means half the time; each number is the median over all images and
+settings that both support.
 
-| Format | Decode | Encode |
-|---|---:|---:|
-| PNG | 2.7x | 3.8x |
-| JPEG | 3.0x | 2.3x |
-| QOI | 1.8x | 15.3x |
-| BMP | 4.1x | 4.0x |
-| TIFF | 9.1x | 1.1x |
-| GIF | 2.2x | 32.4x |
-| WebP | 1.6x | 3.4x |
-| AVIF | 1.3x | 2.1x |
-| JPEG XL | 1.8x | 5.8x |
-| HEIC | 2.7x | 6.1x |
+| Format | Compared with | Decode | Encode |
+|---|---|---:|---:|
+| PNG | [WoozyMasta/png](https://github.com/woozymasta/png) | 2.7x | 3.8x |
+| | [image/png](https://pkg.go.dev/image/png) | 3.7x | 4.5x |
+| JPEG | [gen2brain/jpegn](https://github.com/gen2brain/jpegn) | 3.0x | 2.3x |
+| | [image/jpeg](https://pkg.go.dev/image/jpeg) | 6.0x | 12.8x |
+| QOI | [xfmoulet/qoi](https://github.com/xfmoulet/qoi) | 1.8x | 15.3x |
+| BMP | [x/image/bmp](https://pkg.go.dev/golang.org/x/image/bmp) | 4.1x | 4.0x |
+| | [sergeymakinen/go-bmp](https://github.com/sergeymakinen/go-bmp) | 4.1x | 4.2x |
+| TIFF | [x/image/tiff](https://pkg.go.dev/golang.org/x/image/tiff) | 9.1x | 1.1x |
+| GIF | [image/gif](https://pkg.go.dev/image/gif) | 2.2x | 32.4x |
+| WebP | [gen2brain/vpx](https://github.com/gen2brain/vpx) | 1.4x | 3.5x |
+| | [deepteams/webp](https://github.com/deepteams/webp) | 5.5x | 5.5x |
+| | [x/image/webp](https://pkg.go.dev/golang.org/x/image/webp) | 2.7x | no encoder |
+| AVIF | [gen2brain/gav1d](https://github.com/gen2brain/gav1d) | 1.3x | 2.1x |
+| JPEG XL | [gen2brain/jxl](https://github.com/gen2brain/jxl) | 1.8x | 7.2x |
+| | [kovidgoyal/jxl](https://github.com/kovidgoyal/jxl) | 1.9x | 5.8x |
+| HEIC | [gen2brain/h265](https://github.com/gen2brain/h265) | 2.7x | 6.1x |
 
 These are results on five images, with 4 virtual CPUs and SIMD on. Scratch
 buffers are reused, so repeated calls allocate little beyond the result.

@@ -26,9 +26,10 @@ const (
 	hashSize    = 1 << hashBits
 	windowMask  = windowSize - 1
 	blockTokens = 1 << 15
-	// chunkSize is the amount of input each goroutine compresses. Output
-	// depends on it, so it must not vary with GOMAXPROCS.
-	chunkSize = 512 << 10
+	// Large inputs are compressed in chunks of maxChunk bytes, small ones in
+	// smaller chunks. Output depends on it, so it must not vary with
+	// GOMAXPROCS.
+	maxChunk = 512 << 10
 
 	tokMatch = 1 << 31 // tokMatch | (len-3)<<16 | (dist-1); literals are bare
 )
@@ -130,7 +131,11 @@ func (p plain) Done([]byte)                   {}
 // preceding window. emit gets the pieces of the output in order; they are only
 // valid during the call.
 func Stream(src Source, size int, level Level, workers int, emit func(p []byte, last bool) error) error {
-	n := max(1, (size+chunkSize/2)/chunkSize)
+	chunk := maxChunk
+	if size < 4<<20 {
+		chunk = maxChunk / 2
+	}
+	n := max(1, (size+chunk/2)/chunk)
 	type part struct {
 		out   []byte
 		adler uint32
@@ -139,7 +144,7 @@ func Stream(src Source, size int, level Level, workers int, emit func(p []byte, 
 	parts := make([]part, n)
 	sum := uint32(1)
 	return par.Ordered(n, workers, func(i int) {
-		lo, hi := i*chunkSize, (i+1)*chunkSize
+		lo, hi := i*chunk, (i+1)*chunk
 		if i == n-1 {
 			hi = size
 		}

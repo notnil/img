@@ -120,7 +120,7 @@ func (c *compressor) optimal(data []byte, i int, final bool) {
 }
 
 func (c *compressor) optimalBlock(data []byte, i, end int, final bool) {
-	const depth, nice = 96, 200
+	const depth, nice = 96, 128
 	o := c.opt
 	p := unsafe.Pointer(unsafe.SliceData(data))
 	n := end - i
@@ -177,7 +177,7 @@ func (c *compressor) optimalBlock(data []byte, i, end int, final bool) {
 	}
 	o.start[n] = int32(len(o.matches))
 
-	const passes = 4
+	const passes = 3
 	for pass := range passes {
 		cost, from := o.cost[:n+1], o.from[:n+1]
 		for k := range cost {

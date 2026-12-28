@@ -358,7 +358,7 @@ func (s *source) choose(best, trial, cur, prev []byte, bpp int, level Level, dst
 	order := [...]byte{ftPaeth, ftSub, ftUp, ftAverage, ftNone}
 	filters := order[:]
 	if level == Fast {
-		filters = order[:3]
+		filters = order[:4]
 	}
 	ft := filters[0]
 	sum := filterRow(ft, best, cur, prev, bpp)

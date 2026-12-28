@@ -25,7 +25,7 @@ func TestKernels(t *testing.T) {
 		}
 	}
 	for range 3000 {
-		depth := 8 + rng.IntN(5)
+		depth := 8 + rng.IntN(9)
 		maxv := int32(1)<<depth - 1
 		lg := 2 + rng.IntN(4)
 		n := 1 << lg
@@ -39,9 +39,10 @@ func TestKernels(t *testing.T) {
 				src[i] = int32(rng.IntN(200) - 100)
 			}
 		}
-		shift := 7 + rng.IntN(6)
-		inverseLanes(a, 8, src, 8, lg, last, shift)
-		inverseLanesScalar(b, 8, src, 8, lg, last, shift)
+		shift := 4 + rng.IntN(9)
+		clip := rng.IntN(2) == 0
+		inverseLanes(a, 8, src, 8, lg, last, shift, clip)
+		inverseLanesScalar(b, 8, src, 8, lg, last, shift, clip)
 		if !slices.Equal(a, b) {
 			t.Fatalf("inverseLanes(%d, %d) differs", lg, last)
 		}

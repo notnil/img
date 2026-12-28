@@ -82,7 +82,7 @@ func inverseAdd(dst []uint16, stride int, c []int32, lg, maxX, maxY, shift int, 
 func (b *lanesBuf) columns(c []int32, lg, maxX, maxY int) {
 	n := 1 << lg
 	for x := 0; x <= maxX; x += 8 {
-		inverseLanes(b.mid[x:], n, c[x:], n, lg, maxY, 7)
+		inverseLanes(b.mid[x:], n, c[x:], n, lg, maxY, 7, true)
 	}
 }
 
@@ -92,12 +92,13 @@ func (b *lanesBuf) row(y, lg, maxX, shift int) {
 	for x := 0; x <= maxX; x += 8 {
 		turn8((*[64]int32)(b.in[8*x:]), b.mid[y*n+x:], n)
 	}
-	inverseLanes(b.out[:], 8, b.in[:], 8, lg, maxX, shift)
+	inverseLanes(b.out[:], 8, b.in[:], 8, lg, maxX, shift, false)
 }
 
 // inverseLanesScalar transforms eight columns of 1<<lg numbers side by side.
-// Their lines are ss apart and those beyond last are zero.
-func inverseLanesScalar(dst []int32, ds int, src []int32, ss, lg, last, shift int) {
+// Their lines are ss apart and those beyond last are zero. clip limits the
+// results to 16 bits, which is for the first of the two passes only.
+func inverseLanesScalar(dst []int32, ds int, src []int32, ss, lg, last, shift int, clip bool) {
 	var in, out [32]int32
 	r := int32(1) << (shift - 1)
 	for i := range 8 {
@@ -106,7 +107,11 @@ func inverseLanesScalar(dst []int32, ds int, src []int32, ss, lg, last, shift in
 		}
 		cosine(&out, &in, lg, last)
 		for k := range 1 << lg {
-			dst[k*ds+i] = clip16((out[k] + r) >> shift)
+			v := (out[k] + r) >> shift
+			if clip {
+				v = clip16(v)
+			}
+			dst[k*ds+i] = v
 		}
 	}
 }

@@ -163,43 +163,37 @@ func (p *picture) offsetRow(c, r, h int, src []uint16, st int, restricted bool) 
 				o := st + 1 + x0 + y*st
 				saoEdges(dst[y*pl.Stride:][:w], src[o:], src[o-d:], src[o+d:], &offsets, 1<<depth-1)
 			}
-			// Put back the samples whose neighbors are out of reach.
-			keep := func(x, y, w, h int) {
+			// Put back the samples that compare with one out of reach. On a
+			// diagonal, a corner looks past the corner of the block only.
+			keep := func(dx, dy, x, y, w, h int) {
+				if p.reach(rs, i+dx, r+dy, restricted) {
+					return
+				}
 				for j := range h {
 					copy(dst[(y+j)*pl.Stride+x:][:w], in[(y+j)*st+x:])
 				}
 			}
-			reach := func(dx, dy int) bool { return p.reach(rs, i+dx, r+dy, restricted) }
-			if s.class != 1 {
-				if !reach(-1, 0) {
-					keep(0, 0, 1, h)
-				}
-				if !reach(1, 0) {
-					keep(w-1, 0, 1, h)
-				}
-			}
-			if s.class != 0 {
-				if !reach(0, -1) {
-					keep(0, 0, w, 1)
-				}
-				if !reach(0, 1) {
-					keep(0, h-1, w, 1)
-				}
-			}
-			if s.class == 2 {
-				if !reach(-1, -1) {
-					keep(0, 0, 1, 1)
-				}
-				if !reach(1, 1) {
-					keep(w-1, h-1, 1, 1)
-				}
-			} else if s.class == 3 {
-				if !reach(1, -1) {
-					keep(w-1, 0, 1, 1)
-				}
-				if !reach(-1, 1) {
-					keep(0, h-1, 1, 1)
-				}
+			switch s.class {
+			case 0:
+				keep(-1, 0, 0, 0, 1, h)
+				keep(1, 0, w-1, 0, 1, h)
+			case 1:
+				keep(0, -1, 0, 0, w, 1)
+				keep(0, 1, 0, h-1, w, 1)
+			case 2:
+				keep(-1, 0, 0, 1, 1, h-1)
+				keep(1, 0, w-1, 0, 1, h-1)
+				keep(0, -1, 1, 0, w-1, 1)
+				keep(0, 1, 0, h-1, w-1, 1)
+				keep(-1, -1, 0, 0, 1, 1)
+				keep(1, 1, w-1, h-1, 1, 1)
+			default:
+				keep(-1, 0, 0, 0, 1, h-1)
+				keep(1, 0, w-1, 1, 1, h-1)
+				keep(0, -1, 0, 0, w-1, 1)
+				keep(0, 1, 1, h-1, w-1, 1)
+				keep(1, -1, w-1, 0, 1, 1)
+				keep(-1, 1, 0, h-1, 1, 1)
 			}
 		}
 		if p.pcmNoFilter || p.pps.bypass {

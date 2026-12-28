@@ -158,6 +158,7 @@ bits.
 go test ./...
 go test -bench . ./avif                         # or any other format
 IMG_CORPUS=path/to/codec-corpus go test ./...   # github.com/imazen/codec-corpus
+IMG_HEVC=path/to/streams go test ./internal/hevc # github.com/kupix/bitstreams
 go test -fuzz FuzzDecode ./webp
 cd bench && go run ./verify -format webp FILES  # needs pillow, imagecodecs and pillow_heif
 ```

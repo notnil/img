@@ -2,8 +2,8 @@
 
 package hevc
 
-func inverseLanes(dst []int32, ds int, src []int32, ss, lg, last, shift int) {
-	inverseLanesScalar(dst, ds, src, ss, lg, last, shift)
+func inverseLanes(dst []int32, ds int, src []int32, ss, lg, last, shift int, clip bool) {
+	inverseLanesScalar(dst, ds, src, ss, lg, last, shift, clip)
 }
 
 func turn8(dst *[64]int32, src []int32, stride int) { turn8Scalar(dst, src, stride) }

@@ -33,19 +33,19 @@ func (w *worker) gather(dst []uint16, stride, x, y, n, c, depth int) {
 		corner = w.upLeft
 	}
 	// Whether the diagonal neighbors exist holds for runs of 4x4 blocks.
+	// Those above and to the right may exist without those above, in another
+	// tree block, when a slice starts between the two.
 	right, below := 0, 0
-	if up {
-		for right < n {
-			nx := lx + (n+right)<<sx
-			if ly == w.ctbY && nx < w.ctbX+size {
-				if nx >= w.w {
-					break
-				}
-			} else if !w.usable(lx, ly, nx, ly-1) {
+	for right < n {
+		nx := lx + (n+right)<<sx
+		if ly == w.ctbY && nx < w.ctbX+size {
+			if !up || nx >= w.w {
 				break
 			}
-			right += stepX
+		} else if !w.usable(lx, ly, nx, ly-1) {
+			break
 		}
+		right += stepX
 	}
 	if left {
 		for below < n && w.usable(lx, ly, lx-1, ly+(n+below)<<sy) {
@@ -56,8 +56,10 @@ func (w *worker) gather(dst []uint16, stride, x, y, n, c, depth int) {
 	e := &w.edges
 	at := y*pl.Stride + x
 	if up {
-		row := pl.Pix[at-pl.Stride:][:n+right]
-		copy(e.top[1:], row)
+		copy(e.top[1:], pl.Pix[at-pl.Stride:][:n])
+	}
+	if right > 0 {
+		copy(e.top[1+n:], pl.Pix[at-pl.Stride+n:][:right])
 	}
 	if left {
 		o := at - 1
@@ -81,16 +83,18 @@ func (w *worker) gather(dst []uint16, stride, x, y, n, c, depth int) {
 	case up:
 		e.top[0] = e.top[1]
 		spread(e.left[1:1+2*n], e.top[0])
+	case right > 0:
+		e.top[0] = e.top[1+n]
+		spread(e.left[1:1+2*n], e.top[0])
 	default:
 		spread(e.left[1:1+2*n], 1<<(depth-1))
 		e.top[0] = 1 << (depth - 1)
 	}
 	e.left[0] = e.top[0]
-	if up {
-		spread(e.top[1+n+right:1+2*n], e.top[n+right])
-	} else {
-		spread(e.top[1:1+2*n], e.top[0])
+	if !up {
+		spread(e.top[1:1+n], e.top[0])
 	}
+	spread(e.top[1+n+right:1+2*n], e.top[n+right])
 }
 
 func spread(p []uint16, v uint16) {

@@ -467,7 +467,7 @@ func (w *worker) addCoefs(dst []uint16, stride, lg, c, mode, scale int) {
 // cross adds a share of the luma residual.
 func (w *worker) cross(res []int32, scale int) {
 	for i, v := range w.luma[:len(res)] {
-		res[i] += int32(scale) * (v << w.depthC >> w.depthY) >> 3
+		res[i] += int32(int64(scale) * (int64(v) << w.depthC >> w.depthY) >> 3)
 	}
 }
 

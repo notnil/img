@@ -2,7 +2,10 @@
 
 package hevc
 
-import "simd/archsimd"
+import (
+	"math"
+	"simd/archsimd"
+)
 
 var hasAVX2 = archsimd.X86.AVX2()
 
@@ -54,9 +57,9 @@ var pairs = func() (t [4][8 * 16][16]int16) {
 	return t
 }()
 
-func inverseLanes(dst []int32, ds int, src []int32, ss, lg, last, shift int) {
+func inverseLanes(dst []int32, ds int, src []int32, ss, lg, last, shift int, clip bool) {
 	if !hasAVX2 {
-		inverseLanesScalar(dst, ds, src, ss, lg, last, shift)
+		inverseLanesScalar(dst, ds, src, ss, lg, last, shift, clip)
 		return
 	}
 	n := 1 << lg
@@ -81,7 +84,10 @@ func inverseLanes(dst []int32, ds int, src []int32, ss, lg, last, shift int) {
 		w.StoreArray(&e[1])
 	}
 	r, sh := archsimd.BroadcastInt32x8(1<<(shift-1)), archsimd.BroadcastUint32x8(uint32(shift))
-	lo, hi := archsimd.BroadcastInt32x8(-32768), archsimd.BroadcastInt32x8(32767)
+	lo, hi := archsimd.BroadcastInt32x8(math.MinInt32), archsimd.BroadcastInt32x8(math.MaxInt32)
+	if clip {
+		lo, hi = archsimd.BroadcastInt32x8(-32768), archsimd.BroadcastInt32x8(32767)
+	}
 	for s := range min(lg-1, 4) {
 		size := 4 << s
 		step := n / size

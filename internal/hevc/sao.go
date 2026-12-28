@@ -148,12 +148,8 @@ func (p *picture) offsetRow(c, r, h int, src []uint16, st int, restricted bool) 
 		dst := pl.Pix[top*pl.Stride+x0:]
 		in := src[st+1+x0:]
 		if s.kind == saoBand {
-			var table [32]int16
-			for k, v := range s.offset {
-				table[(int(s.class)+k)&31] = v
-			}
 			for y := range h {
-				saoBands(dst[y*pl.Stride:][:w], in[y*st:], &table, depth)
+				saoBands(dst[y*pl.Stride:][:w], in[y*st:], &s.offset, int(s.class), depth)
 			}
 		} else {
 			d := [4]int{1, st, st + 1, st - 1}[s.class]
@@ -240,11 +236,17 @@ func (p *picture) reach(rs, x, y int, restricted bool) bool {
 	return p.pps.acrossTiles || p.pps.tileOf[rs] == p.pps.tileOf[o]
 }
 
-func saoBandsScalar(dst, src []uint16, table *[32]int16, depth int) {
+// saoBandsScalar adds an offset to the samples in four of the thirty-two bands
+// of values, from the given first one on.
+func saoBandsScalar(dst, src []uint16, offset *[4]int16, first, depth int) {
+	var table [32]int32
+	for i, v := range offset {
+		table[(first+i)&31] = int32(v)
+	}
 	shift, maxv := uint(depth-5), int32(1)<<depth-1
 	src = src[:len(dst)]
 	for i, v := range src {
-		dst[i] = uint16(min(max(int32(v)+int32(table[v>>shift&31]), 0), maxv))
+		dst[i] = uint16(min(max(int32(v)+table[v>>shift&31], 0), maxv))
 	}
 }
 

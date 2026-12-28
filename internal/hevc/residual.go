@@ -9,8 +9,19 @@ type residual struct {
 	maxX, maxY int  // extent of the coefficients
 }
 
-// sigCtx4 are the contexts of a 4x4 block.
-var sigCtx4 = [16]uint8{0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 8}
+// sigCtx4 are the contexts of a 4x4 block by scan type and position in scan
+// order.
+var sigCtx4 = func() (t [3][16]uint8) {
+	raster := [16]uint8{0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 8}
+	for scan := range t {
+		for i, pos := range scans[scan][2] {
+			t[scan][i] = raster[pos>>2|pos&3]
+		}
+	}
+	return t
+}()
+
+var noOffsets [16]uint8
 
 // sigCtxAt are the significance contexts by scan type, flags of the
 // neighbouring groups and position in scan order.
@@ -60,19 +71,34 @@ func (d *arith) lastSuffix(prefix int) int {
 // remaining reads the part of a level that the flags do not cover. A wide
 // range limits the length of the prefix.
 func (d *arith) remaining(rice, wide int) int {
+	v := d.peek(16)
+	n := bits.LeadingZeros16(^uint16(v)) // ones in front
+	suffix := rice
+	if n > 3 {
+		suffix += n - 3
+	}
+	if all := n + 1 + suffix; all <= 16 {
+		v >>= uint(16-all) & 31
+		d.skip(all, v)
+		low := int(v & (1<<(uint(suffix)&31) - 1))
+		if n < 4 {
+			return n<<rice + low
+		}
+		return (1<<(n-3)+2)<<rice + low
+	}
 	limit := 32
 	if wide > 0 {
 		limit -= wide
 	}
-	n := 0
+	n = 0
 	for n < limit && d.bypass() != 0 {
 		n++
 	}
-	if n < 4 {
-		return n<<rice + int(d.bypassBits(rice))
-	}
 	k := n - 3
-	if wide > 0 && n == limit {
+	switch {
+	case n < 4:
+		return n<<rice + int(d.bypassBits(rice))
+	case wide > 0 && n == limit:
 		return (1<<k+2)<<rice + int(d.bypassBits(wide))
 	}
 	return (1<<k+2)<<rice + int(d.bypassBits(k+rice))
@@ -210,62 +236,37 @@ func (w *worker) readCoefs(lg, c, mode int) bool {
 			at[0], n = uint8(first), 1
 			k = first - 1
 		}
-		if flat {
-			ctx := ctxSig + 42
-			if c > 0 {
-				ctx++
+		base, dc := sigBase, 0
+		tab := &sigCtxAt[scan][near&3]
+		switch {
+		case flat:
+			base, tab = ctxSig+42+min(c, 1), &noOffsets
+		case lg == 2:
+			tab = &sigCtx4[scan]
+		case c == 0:
+			if i > 0 {
+				base += 3
 			}
-			for ; k > 0; k-- {
-				if w.bin(ctx) != 0 {
-					at[n&15] = uint8(k)
-					n++
-				}
+			if lg > 3 {
+				base += 21
+			} else if scan == scanDiag {
+				base += 9
+			} else {
+				base += 15
 			}
-			if k == 0 && (infer && n == 0 || w.bin(ctx) != 0) {
+		case lg == 3:
+			base += 9
+		default:
+			base += 12
+		}
+		n = w.significant(base, tab, k, &at, n)
+		if k >= 0 {
+			if dc = base + int(tab[0]); i == 0 && !flat {
+				dc = sigBase
+			}
+			if infer && n == 0 || w.bin(dc) != 0 {
 				at[n&15] = 0
 				n++
-			}
-		} else {
-			base, dc := sigBase, sigBase
-			tab := &sigCtxAt[scan][near&3]
-			switch {
-			case lg == 2:
-				for ; k >= 0; k-- {
-					if w.bin(sigBase+int(sigCtx4[inner[k]>>2&12|inner[k]&3])) != 0 {
-						at[n&15] = uint8(k)
-						n++
-					}
-				}
-			case c == 0:
-				if i > 0 {
-					base += 3
-				}
-				if lg > 3 {
-					base += 21
-				} else if scan == scanDiag {
-					base += 9
-				} else {
-					base += 15
-				}
-			case lg == 3:
-				base += 9
-			default:
-				base += 12
-			}
-			for ; k > 0; k-- {
-				if w.bin(base+int(tab[k])) != 0 {
-					at[n&15] = uint8(k)
-					n++
-				}
-			}
-			if k == 0 {
-				if i > 0 {
-					dc = base + int(tab[0])
-				}
-				if infer && n == 0 || w.bin(dc) != 0 {
-					at[n&15] = 0
-					n++
-				}
 			}
 		}
 		if n == 0 {
@@ -305,6 +306,7 @@ func (w *worker) readCoefs(lg, c, mode int) bool {
 		hidden := hiding && int(at[0])-int(at[n-1]) > 3
 		if s.bypassAlign && escape {
 			w.rng = 256
+			w.val = min(w.val, uint64(256)<<uint(w.more)-1)
 		}
 		signs := n
 		if hidden {

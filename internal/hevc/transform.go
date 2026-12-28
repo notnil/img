@@ -2,7 +2,7 @@ package hevc
 
 // lanesBuf holds eight columns or rows of a transform side by side.
 type lanesBuf struct {
-	in, out [32][8]int32
+	in, out [32 * 8]int32
 	mid     [32 * 32]int32
 }
 
@@ -59,7 +59,7 @@ func inverse(c []int32, lg, maxX, maxY, shift int, b *lanesBuf) {
 		for i := range 8 {
 			row := c[(y+i)*n:][:n]
 			for x := range row {
-				row[x] = b.out[x][i]
+				row[x] = b.out[x*8+i]
 			}
 		}
 	}
@@ -74,7 +74,7 @@ func inverseAdd(dst []uint16, stride int, c []int32, lg, maxX, maxY, shift int, 
 	}
 	for y := 0; y < n; y += 8 {
 		b.row(y, lg, maxX, shift)
-		addLanes(dst[y*stride:], stride, b.out[:n], maxv)
+		addLanes(dst[y*stride:], stride, b.out[:8*n], n, maxv)
 	}
 }
 
@@ -82,7 +82,7 @@ func inverseAdd(dst []uint16, stride int, c []int32, lg, maxX, maxY, shift int, 
 func (b *lanesBuf) columns(c []int32, lg, maxX, maxY int) {
 	n := 1 << lg
 	for x := 0; x <= maxX; x += 8 {
-		inverseLanes(b.mid[x:], c[x:], n, lg, maxY)
+		inverseLanes(b.mid[x:], n, c[x:], n, lg, maxY, 7)
 	}
 }
 
@@ -90,36 +90,23 @@ func (b *lanesBuf) columns(c []int32, lg, maxX, maxY int) {
 func (b *lanesBuf) row(y, lg, maxX, shift int) {
 	n := 1 << lg
 	for x := 0; x <= maxX; x += 8 {
-		turn8(b.in[x:x+8], b.mid[y*n+x:], n)
+		turn8((*[64]int32)(b.in[8*x:]), b.mid[y*n+x:], n)
 	}
-	secondLanes(&b.out, &b.in, lg, maxX, shift)
+	inverseLanes(b.out[:], 8, b.in[:], 8, lg, maxX, shift)
 }
 
-// inverseLanesScalar transforms eight columns, n apart, of which the lines
-// beyond last are zero.
-func inverseLanesScalar(dst, src []int32, n, lg, last int) {
+// inverseLanesScalar transforms eight columns of 1<<lg numbers side by side.
+// Their lines are ss apart and those beyond last are zero.
+func inverseLanesScalar(dst []int32, ds int, src []int32, ss, lg, last, shift int) {
 	var in, out [32]int32
-	for i := range 8 {
-		for k := range last + 1 {
-			in[k] = src[k*n+i]
-		}
-		cosine(&out, &in, lg, last)
-		for k := range n {
-			dst[k*n+i] = clip16((out[k] + 64) >> 7)
-		}
-	}
-}
-
-func secondLanesScalar(out, in *[32][8]int32, lg, last, shift int) {
-	var a, b [32]int32
 	r := int32(1) << (shift - 1)
 	for i := range 8 {
 		for k := range last + 1 {
-			a[k] = in[k][i]
+			in[k] = src[k*ss+i]
 		}
-		cosine(&b, &a, lg, last)
+		cosine(&out, &in, lg, last)
 		for k := range 1 << lg {
-			out[k][i] = clip16((b[k] + r) >> shift)
+			dst[k*ds+i] = clip16((out[k] + r) >> shift)
 		}
 	}
 }
@@ -189,20 +176,21 @@ func transformWide(c []int32, lg int, sine bool, shift int, lo int64) {
 var sineBasis = [4][4]int8{{29, 55, 74, 84}, {74, 74, 0, -74}, {84, -29, -74, 55}, {55, -84, 74, -29}}
 
 // turn8Scalar copies an eight by eight block out of src, transposed.
-func turn8Scalar(dst [][8]int32, src []int32, stride int) {
+func turn8Scalar(dst *[64]int32, src []int32, stride int) {
 	for y := range 8 {
 		for x := range 8 {
-			dst[x][y] = src[y*stride+x]
+			dst[x*8+y] = src[y*stride+x]
 		}
 	}
 }
 
-// addLanesScalar adds residuals to eight lines. lanes holds a column in each.
-func addLanesScalar(dst []uint16, stride int, lanes [][8]int32, maxv int32) {
+// addLanesScalar adds residuals to eight lines. lanes holds the n columns
+// one after the other.
+func addLanesScalar(dst []uint16, stride int, lanes []int32, n int, maxv int32) {
 	for y := range 8 {
-		row := dst[y*stride:][:len(lanes)]
+		row := dst[y*stride:][:n]
 		for x := range row {
-			row[x] = uint16(min(max(int32(row[x])+lanes[x][y], 0), maxv))
+			row[x] = uint16(min(max(int32(row[x])+lanes[x*8+y], 0), maxv))
 		}
 	}
 }

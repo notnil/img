@@ -64,6 +64,8 @@ func (d *arith) start(data []byte, pos int) {
 	d.data, d.pos = data, pos
 	d.val, d.rng, d.more = 0, 510, -9
 	d.fill()
+	// No valid stream starts at the end of the range or beyond.
+	d.val = min(d.val, uint64(d.rng)<<uint(d.more)-1)
 }
 
 // fill reads four bytes, or zeros past the end.
@@ -130,12 +132,64 @@ func (d *arith) bypass() uint32 {
 	return 0
 }
 
+// peek returns the next n bypass bins, at most 16, without consuming them.
+func (d *arith) peek(n int) uint32 {
+	if d.more < n {
+		d.fill()
+	}
+	return uint32(d.val / (uint64(d.rng) << (uint(d.more-n) & 63)))
+}
+
+// skip consumes n bins whose value is v.
+func (d *arith) skip(n int, v uint32) {
+	d.more -= n
+	d.val -= uint64(v) * (uint64(d.rng) << (uint(d.more) & 63))
+}
+
 func (d *arith) bypassBits(n int) uint32 {
 	var v uint32
-	for range n {
-		v = v<<1 | d.bypass()
+	for n > 16 {
+		h := d.peek(16)
+		d.skip(16, h)
+		v = v<<16 | h
+		n -= 16
 	}
-	return v
+	l := d.peek(n)
+	d.skip(n, l)
+	return v<<(uint(n)&31) | l
+}
+
+// significant decodes the bins for positions from down to 1 of a group. tab gives
+// the context of each, on top of base. It adds the positions of the set ones
+// to at, which holds n already, and returns their new number.
+//
+// The outcome of these bins is hard to foresee, so this avoids branches.
+func (d *arith) significant(base int, tab *[16]uint8, from int, at *[16]uint8, n int) int {
+	val, rng, more := d.val, d.rng, d.more
+	ctx := (*[16]uint8)(d.ctx[base:])
+	for k := from; k > 0; k-- {
+		c := &ctx[tab[k&15]&15]
+		s := uint32(*c)
+		lps := uint32(rangeLPS[s>>1&63][rng>>6&3])
+		rng -= lps
+		scaled := uint64(rng) << (uint(more) & 63)
+		less := uint64(int64(val-scaled) >> 63) // all ones for the likely symbol
+		val -= scaled &^ less
+		rng = lps ^ (lps^rng)&uint32(less)
+		miss := uint32(1 + less) // one for the unlikely symbol
+		*c = nextState[s&127][miss&1]
+		shift := bits.LeadingZeros32(rng) - 23
+		rng <<= uint(shift) & 31
+		at[n&15] = uint8(k)
+		n += int((s ^ miss) & 1)
+		if more -= shift; more < 0 {
+			d.val, d.more = val, more
+			d.fill()
+			val, more = d.val, d.more
+		}
+	}
+	d.val, d.rng, d.more = val, rng, more
+	return n
 }
 
 // terminate decodes a bin that ends a run of coded data when set.

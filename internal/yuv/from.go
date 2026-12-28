@@ -136,12 +136,6 @@ func FromImage(m image.Image, o Layout) (*Frame, *Frame) {
 
 func ten(v uint32) uint16 { return uint16((v*1023 + 32767) / 65535) }
 
-func widen(dst []uint16, src []uint8) {
-	for i := range dst {
-		dst[i] = uint16(src[i])
-	}
-}
-
 // fromYCbCr copies the planes if they have a layout that can be kept.
 func fromYCbCr(m *image.YCbCr, f Frame, o Layout) *Frame {
 	if o.Exact || o.Full && m.SubsampleRatio != image.YCbCrSubsampleRatio444 || !m.Rect.Min.Eq(image.Point{}) {

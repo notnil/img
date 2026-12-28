@@ -19,6 +19,7 @@ func init() {
 		{name: "q50 best", lossy: true, fn: ours(heic.Options{Quality: 50, Effort: 3})},
 		{name: "lossless", fn: ours(heic.Options{Lossless: true})},
 	}})
+	register(codec{format: "heic", lib: "notnil/img to RGB", ours: true, lossy: true, decode: toRGB(heic.Decode)})
 	rival := func(o href.EncodeOptions) func(io.Writer, image.Image) error {
 		return func(w io.Writer, m image.Image) error { return href.Encode(w, m, o) }
 	}

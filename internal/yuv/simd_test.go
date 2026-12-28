@@ -3,6 +3,7 @@ package yuv
 import (
 	"bytes"
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -42,5 +43,45 @@ func TestKernels(t *testing.T) {
 		if !bytes.Equal(out, want) {
 			t.Fatalf("row differs at depth %d", depth)
 		}
+	}
+}
+
+func TestUpsampleKernels(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	for range 3000 {
+		n := 1 + rng.IntN(120)
+		near, far := make([]uint16, n), make([]uint16, n)
+		near8, far8 := make([]uint8, n), make([]uint8, n)
+		for i := range n {
+			near[i], far[i] = uint16(rng.IntN(4096)), uint16(rng.IntN(4096))
+			near8[i], far8[i] = uint8(near[i]), uint8(far[i])
+		}
+		got, want := make([]uint16, n), make([]uint16, n)
+		check := func(name string) {
+			t.Helper()
+			if !slices.Equal(got, want) {
+				t.Fatalf("%s differs for %d samples", name, n)
+			}
+		}
+		widen(got, near8)
+		widenScalar(want, near8)
+		check("widen")
+		sumRows8(got, near8, far8)
+		sumRowsScalar(want, near8, far8)
+		check("sumRows8")
+		sumRows(got, near, far)
+		sumRowsScalar(want, near, far)
+		check("sumRows")
+		sum := slices.Clone(got)
+		quarter(got)
+		quarterScalar(want)
+		check("quarter")
+		m := 2*n - rng.IntN(2)
+		got, want = make([]uint16, m), make([]uint16, m)
+		spread(got, sum)
+		spreadScalar(want, sum, 1)
+		check("spread")
+		deepRow(want, near, far, 1)
+		check("spread against deepRow")
 	}
 }

@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/notnil/img/rgb"
 )
 
 // codec is one library's support for one format.
@@ -30,6 +32,8 @@ type codec struct {
 	encoders []encoder
 	decode   func(io.Reader) (image.Image, error)
 	ours     bool
+	// lossy limits the decoder to files of lossy settings.
+	lossy bool
 }
 
 type encoder struct {
@@ -155,7 +159,7 @@ func main() {
 					continue
 				}
 				for _, in := range inputs {
-					if c2.decode == nil {
+					if c2.decode == nil || c2.lossy && !in.lossy {
 						continue
 					}
 					r := Result{Format: c2.format, Lib: c2.lib, Ours: c2.ours, Op: "decode", Setting: in.name, Image: name, MPixels: mp, Size: len(in.data)}
@@ -211,6 +215,17 @@ func main() {
 		if err := os.WriteFile(*out, j, 0o644); err != nil {
 			panic(err)
 		}
+	}
+}
+
+// toRGB adds the conversion that some libraries make part of decoding.
+func toRGB(decode func(io.Reader) (image.Image, error)) func(io.Reader) (image.Image, error) {
+	return func(r io.Reader) (image.Image, error) {
+		m, err := decode(r)
+		if err != nil {
+			return nil, err
+		}
+		return rgb.Convert(m), nil
 	}
 }
 

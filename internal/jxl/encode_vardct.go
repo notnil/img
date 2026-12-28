@@ -253,6 +253,24 @@ func (e *lossyEncoder) setDistance(d float32) {
 	}
 }
 
+// drawn tells a screenshot or drawing from a photograph by the pixels that
+// equal their neighbours. The smoothing that hides the edges of blocks in
+// photographs costs bits at each sharp edge.
+func drawn(cs []*channel) bool {
+	c := cs[len(cs)/2] // green
+	flat, all := 0, 0
+	for y := 1; y < c.h; y += max(1, c.h/256) {
+		up, row := c.row(y-1), c.row(y)
+		for x := 1; x < c.w; x++ {
+			if row[x] == row[x-1] && row[x] == up[x] {
+				flat++
+			}
+		}
+		all += c.w - 1
+	}
+	return flat*2 > all
+}
+
 func encodeLossy(info *Info, cs []*channel, o *EncodeOptions) []byte {
 	info.XYB = true
 	h := &frameHeader{w: info.Width, h: info.Height, up: 1, passes: 1, groupShift: 1}
@@ -260,6 +278,7 @@ func encodeLossy(info *Info, cs []*channel, o *EncodeOptions) []byte {
 	e := &lossyEncoder{info: info, h: h, o: o}
 	e.setDistance(o.Distance)
 	colors := info.colors()
+	h.gab = h.gab && !drawn(cs[:colors])
 	e.extra = cs[colors:]
 	e.toXYB(cs)
 	if h.gab {
@@ -624,7 +643,7 @@ func (e *lossyEncoder) write() []byte {
 		streams[i] = s.tokens(tokenPool.Get(n)[:0], t, all[i].channels, all[i].id)
 		neighbourPool.Put(s)
 	})
-	code := newCode(streams, len(t.leaves), modularConfig, o.Workers)
+	code := newCode(streams, len(t.leaves), modularConfig, false, o.Workers)
 	code.write(w)
 	put := func(w *bitWriter, i int) {
 		new(modularHeader).write(w)
@@ -651,7 +670,7 @@ func (e *lossyEncoder) write() []byte {
 	orders, used, orderTokens := e.chooseOrders()
 	acs := make([][]token, groups)
 	par.Each(groups, o.Workers, func(g int) { acs[g] = e.tokens(g, &ctx, &orders) })
-	ac := newCode(acs, ctx.contexts(), defaultConfig, o.Workers)
+	ac := newCode(acs, ctx.contexts(), defaultConfig, false, o.Workers)
 	w = part(1 + dcGroups)
 	w.flag(true)                // default quantizer tables
 	w.bits(0, log2ceil(groups)) // one set of histograms

@@ -81,3 +81,73 @@ func (c *converter) row8(dst []uint8, y, u, v []uint16) int {
 	archsimd.ClearAVXUpperBits()
 	return i
 }
+
+func widen(dst []uint16, src []uint8) {
+	i := 0
+	if hasAVX2 {
+		for ; i+16 <= len(dst) && i+16 <= len(src); i += 16 {
+			archsimd.LoadUint8x16Array((*[16]uint8)(src[i:])).ExtendToUint16().StoreArray((*[16]uint16)(dst[i:]))
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	widenScalar(dst[i:], src[i:])
+}
+
+func sumRows(dst, near, far []uint16) {
+	i := 0
+	if hasAVX2 {
+		for ; i+16 <= len(dst) && i+16 <= len(near) && i+16 <= len(far); i += 16 {
+			a := archsimd.LoadUint16x16Array((*[16]uint16)(near[i:]))
+			b := archsimd.LoadUint16x16Array((*[16]uint16)(far[i:]))
+			a.Add(a).Add(a).Add(b).StoreArray((*[16]uint16)(dst[i:]))
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	sumRowsScalar(dst[i:], near[i:], far[i:])
+}
+
+func sumRows8(dst []uint16, near, far []uint8) {
+	i := 0
+	if hasAVX2 {
+		for ; i+16 <= len(dst) && i+16 <= len(near) && i+16 <= len(far); i += 16 {
+			a := archsimd.LoadUint8x16Array((*[16]uint8)(near[i:])).ExtendToUint16()
+			b := archsimd.LoadUint8x16Array((*[16]uint8)(far[i:])).ExtendToUint16()
+			a.Add(a).Add(a).Add(b).StoreArray((*[16]uint16)(dst[i:]))
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	sumRowsScalar(dst[i:], near[i:], far[i:])
+}
+
+func quarter(p []uint16) {
+	i := 0
+	if hasAVX2 {
+		two := archsimd.BroadcastUint16x16(2)
+		for ; i+16 <= len(p); i += 16 {
+			q := (*[16]uint16)(p[i:])
+			archsimd.LoadUint16x16Array(q).Add(two).ShiftAllRight(2).StoreArray(q)
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	quarterScalar(p[i:])
+}
+
+func spread(dst, sum []uint16) {
+	i := 1
+	if hasAVX2 {
+		eight := archsimd.BroadcastUint16x16(8)
+		for ; i+16 <= len(sum) && 2*i+31 <= len(dst); i += 16 {
+			a := archsimd.LoadUint16x16Array((*[16]uint16)(sum[i-1:]))
+			b := archsimd.LoadUint16x16Array((*[16]uint16)(sum[i:]))
+			t := a.Add(b).Add(eight)
+			p := t.Add(a.Add(a)).ShiftAllRight(4)
+			q := t.Add(b.Add(b)).ShiftAllRight(4)
+			lo, hi := p.InterleaveLoGrouped(q), p.InterleaveHiGrouped(q)
+			out := dst[2*i-1:][:32]
+			lo.ConcatPermute128Scalars(0, 2, hi).StoreArray((*[16]uint16)(out))
+			lo.ConcatPermute128Scalars(1, 3, hi).StoreArray((*[16]uint16)(out[16:]))
+		}
+		archsimd.ClearAVXUpperBits()
+	}
+	spreadScalar(dst, sum, i)
+}

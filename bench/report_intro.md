@@ -13,6 +13,10 @@ format that we know of, on the same five images.
   and `gui-alpha` (1.5 megapixel interface with transparency).
 - Decoders all read the same files, which independent C encoders made: libpng,
   libjpeg-turbo, libtiff, libwebp, libaom, libjxl and x265 among them.
+- Decoders of lossy files return either YCbCr with the chroma of the file, or
+  RGB with interpolated chroma, which takes more time and memory and is closer
+  to the original. Each is compared with its own kind: `notnil/img` returns
+  YCbCr, and `notnil/img to RGB` adds the conversion of the `rgb` package.
 - Files from the encoders are decoded with the C libraries to measure their
   quality, so an error in our own decoder cannot hide one in the encoder. PSNR
   is over RGB; SSIM is the mean over luma in windows of 8x8.

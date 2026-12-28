@@ -23,6 +23,7 @@ func init() {
 		{name: "lossless fast", fn: ours(&webp.Options{Lossless: true, Effort: 1})},
 		{name: "lossless best", fn: ours(&webp.Options{Lossless: true, Effort: 3})},
 	}})
+	register(codec{format: "webp", lib: "notnil/img to RGB", ours: true, lossy: true, decode: toRGB(webp.Decode)})
 	vpx := func(q int) func(io.Writer, image.Image) error {
 		return func(w io.Writer, m image.Image) error {
 			return vwebp.Encode(w, m, vwebp.EncodeOptions{Quality: q, Method: -1})

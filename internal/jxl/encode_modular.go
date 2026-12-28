@@ -459,10 +459,12 @@ func encodeLossless(info *Info, cs []*channel, o *EncodeOptions) []byte {
 	w.flag(true) // there is a tree
 	tr.write(w)
 	streams := make([][]token, len(all))
+	widths := make([]int, len(all))
 	par.Each(len(all), o.Workers, func(i int) {
 		n := 0
 		for _, c := range all[i].channels {
 			n += c.w * c.h
+			widths[i] = max(widths[i], c.w)
 		}
 		s := neighbourPool.Get().(*neighbours)
 		streams[i] = s.tokens(tokenPool.Get(n)[:0], tr, all[i].channels, all[i].id)
@@ -471,7 +473,12 @@ func encodeLossless(info *Info, cs []*channel, o *EncodeOptions) []byte {
 	for _, c := range own {
 		c.release()
 	}
-	code := newCode(streams, len(tr.leaves), modularConfig, o.Workers)
+	var code *encoderCode
+	if o.Effort > 2 {
+		code = addCopies(streams, widths, len(tr.leaves), modularConfig, o.Workers)
+	} else {
+		code = newCode(streams, len(tr.leaves), modularConfig, false, o.Workers)
+	}
 	code.write(w)
 	par.Each(len(all), o.Workers, func(i int) {
 		w := &parts[0]

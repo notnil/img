@@ -64,7 +64,10 @@ type sampleSet struct {
 	scale   float32 // pixels for each sample
 }
 
-const maxBuckets = 64
+const (
+	maxBuckets   = 64
+	learnSymbols = 128 // more than the configuration above can give
+)
 
 type learnConfig struct {
 	samples   int
@@ -75,9 +78,9 @@ type learnConfig struct {
 }
 
 var learnConfigs = [...]learnConfig{
-	{samples: 1 << 18, buckets: 32, threshold: 90, preds: []uint8{predWeighted, predGradient},
+	{samples: 3 << 18, buckets: 32, threshold: 90, preds: []uint8{predWeighted, predGradient},
 		props: []int32{0, propWeighted, propGradient, 10, 11, 12, 13, 14, 4, 5, 6, 7}},
-	{samples: 1 << 19, buckets: 64, threshold: 110, preds: []uint8{predWeighted, predGradient, predW, predN, predSelect, predAvgWN, predAvgAll, predZero},
+	{samples: 1 << 20, buckets: 64, threshold: 110, preds: []uint8{predWeighted, predGradient, predW, predN, predSelect, predAvgWN, predAvgAll, predZero},
 		props: []int32{0, propWeighted, propGradient, 10, 11, 12, 13, 14, 2, 3, 4, 5, 6, 7, 8, 16, 17, 18, 19}},
 }
 
@@ -350,11 +353,11 @@ func (s *sampleSet) learn(threshold float32, workers int) *tree {
 // measure finds the best predictor for a node.
 func (s *sampleSet) measure(n *learnNode, order []int32) {
 	for k := range s.preds {
-		var h [maxSymbols]uint32
+		var h [learnSymbols]uint32
 		raw := 0
 		sym, r := s.symbol[k], s.raw[k]
 		for _, i := range order[n.lo:n.hi] {
-			h[sym[i]&(maxSymbols-1)]++
+			h[sym[i]&(learnSymbols-1)]++
 			raw += int(r[i])
 		}
 		c := float32(raw) + xlog(uint32(n.hi-n.lo))
@@ -401,15 +404,15 @@ func (s *sampleSet) split(n *learnNode, prop int, order []int32) learnNode {
 			raw[g&(maxBuckets-1)] += uint32(r[i])
 		}
 		// One sweep from each side.
-		var sum [maxSymbols]uint32
+		var sum [learnSymbols]uint32
 		total, bits, logs := uint32(0), uint32(0), float32(0)
 		sweep := func(g int) float32 {
 			if count[g] > 0 {
 				for y, v := range h[g*symbols:][:symbols] {
 					if v > 0 {
-						logs -= xlog(sum[y&(maxSymbols-1)])
-						sum[y&(maxSymbols-1)] += v
-						logs += xlog(sum[y&(maxSymbols-1)])
+						logs -= xlog(sum[y&(learnSymbols-1)])
+						sum[y&(learnSymbols-1)] += v
+						logs += xlog(sum[y&(learnSymbols-1)])
 					}
 				}
 				total += count[g]

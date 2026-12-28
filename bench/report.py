@@ -10,6 +10,8 @@ import statistics
 import sys
 
 OURS = "notnil/img"
+OURS_RGB = "notnil/img to RGB"
+RETURN_RGB = {"deepteams/webp", "gen2brain/h265"}  # decoders of lossy files that do not return YCbCr
 FORMATS = ["png", "jpeg", "qoi", "bmp", "tiff", "gif", "webp", "avif", "jxl", "heic"]
 NAMES = {"jpeg": "JPEG", "webp": "WebP", "jxl": "JPEG XL"}
 MARGIN = 1.03  # smaller differences are noise
@@ -27,6 +29,16 @@ def title(fmt):
 
 def pick(**want):
     return [r for r in rows if all(r[k] == v for k, v in want.items())]
+
+
+def rivals(r):
+    """The results that r can be compared with: the same work, by others, without errors."""
+    if r["lib"] not in (OURS, OURS_RGB) or r.get("err"):
+        return []
+    found = [o for o in pick(format=r["format"], op=r["op"], setting=r["setting"], image=r["image"]) if o["lib"] not in (OURS, OURS_RGB) and o["ms"] and not o.get("err")]
+    if r["op"] == "decode" and r.get("psnr"):
+        found = [o for o in found if (o["lib"] in RETURN_RGB) == (r["lib"] == OURS_RGB)]
+    return found
 
 
 def ordered(values):
@@ -50,7 +62,7 @@ def grid(fmt, op, cell, tail=False, lossy=None):
     lines = []
     for setting in ordered(r["setting"] for r in part):
         for lib in ordered(r["lib"] for r in part if r["setting"] == setting):
-            line = [setting, f"**{lib}**" if lib == OURS else lib]
+            line = [setting, f"**{lib}**" if lib in (OURS, OURS_RGB) else lib]
             found = {r["image"]: r for r in part if r["setting"] == setting and r["lib"] == lib}
             for i in images:
                 r = found.get(i)
@@ -73,9 +85,7 @@ def verdicts():
     """Compare with the best of the others for each measurement."""
     won, lost = {}, []
     for r in rows:
-        if r["lib"] != OURS or r.get("err"):
-            continue
-        others = [o for o in pick(format=r["format"], op=r["op"], setting=r["setting"], image=r["image"]) if o["lib"] != OURS and o["ms"] and not o.get("err")]
+        others = rivals(r)
         if not others:
             continue
         what = f"{title(r['format'])} {r['op']}"
@@ -112,9 +122,7 @@ def compromises():
     """Collect what is worse by degree: memory, decoded quality, bigger files."""
     memory, decoded, bigger = {}, {}, {}
     for r in rows:
-        if r["lib"] != OURS or r.get("err"):
-            continue
-        others = [o for o in pick(format=r["format"], op=r["op"], setting=r["setting"], image=r["image"]) if o["lib"] != OURS and o["ms"] and not o.get("err")]
+        others = rivals(r)
         if not others:
             continue
         what = f"{title(r['format'])} {r['op']}"

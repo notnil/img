@@ -53,3 +53,22 @@ func BenchmarkOpaque(b *testing.B) {
 		}
 	}
 }
+
+func TestOpaque(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	for n := range 100 {
+		p := make([]byte, 4*n)
+		r.Read(p)
+		SetOpaque(p)
+		if !Opaque(p, n) || !opaqueScalar(p) {
+			t.Fatal("opaque pixels", n)
+		}
+		for i := range n {
+			p[4*i+3] = byte(r.Intn(255))
+			if Opaque(p, n) || opaqueScalar(p) {
+				t.Fatalf("pixel %d of %d is not opaque", i, n)
+			}
+			p[4*i+3] = 255
+		}
+	}
+}

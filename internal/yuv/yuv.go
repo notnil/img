@@ -115,35 +115,23 @@ func (f *Frame) Full(workers int) *Frame {
 }
 
 func (f *Frame) chromaRow(dst []uint16, src *Plane, y int) {
-	near, far := src.Row(y>>f.SubY), src.Row(y>>f.SubY)
+	near := y >> f.SubY
+	far := near
 	if f.SubY != 0 {
-		far = src.Row(min(max(y>>1+y&1*2-1, 0), src.H-1))
+		far = min(max(near+y&1*2-1, 0), src.H-1)
 	}
-	if f.SubX == 0 {
-		for x := range dst {
-			dst[x] = uint16((3*uint32(near[x]) + uint32(far[x]) + 2) >> 2)
-		}
-		return
-	}
-	// Weight the columns 3 to 1, and the rows too.
-	last := len(near) - 1
-	at := func(x int) uint32 { return 3*uint32(near[x]) + uint32(far[x]) }
-	dst[0] = uint16((4*at(0) + 8) >> 4)
-	a := at(0)
-	x := 1
-	for i := 1; i <= last; i++ {
-		b := at(i)
-		if x+1 >= len(dst) {
-			dst[x] = uint16((3*a + b + 8) >> 4)
-			return
-		}
-		dst[x] = uint16((3*a + b + 8) >> 4)
-		dst[x+1] = uint16((a + 3*b + 8) >> 4)
-		x += 2
-		a = b
-	}
-	if x < len(dst) {
-		dst[x] = uint16((4*a + 8) >> 4)
+	a, b := src.Row(near), src.Row(far)
+	switch {
+	case f.BitDepth > 12:
+		deepRow(dst, a, b, f.SubX)
+	case f.SubX == 0:
+		sumRows(dst, a, b)
+		quarter(dst)
+	default:
+		sum := mem.Uint16.Get(src.W)
+		sumRows(sum, a, b)
+		spread(dst, sum)
+		mem.Uint16.Put(sum)
 	}
 }
 

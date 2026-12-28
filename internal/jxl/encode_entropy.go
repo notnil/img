@@ -93,8 +93,9 @@ var tokenPool mem.Pool[token]
 
 func newToken(context int, v uint32) token { return token(uint64(context)<<32 | uint64(v)) }
 
-// maxSymbols bounds the alphabets that split can give.
-const maxSymbols = 128
+// maxSymbols bounds the alphabets. The two standard configurations need half of
+// it for numbers of 32 bits.
+const maxSymbols = 256
 
 // split is the inverse of extend: the symbol and raw bits for v.
 func (c *uintConfig) splitValue(v uint32) (symbol, raw uint32, n uint) {
@@ -146,6 +147,25 @@ func (h *histogram) entropy() float32 {
 		s += float32(float32(v) * log2(v))
 	}
 	return float32(float32(h.total)*log2(h.total)) - s
+}
+
+// coded is entropy with the limited precision of the probabilities: the rare
+// symbols take more than their part from the others.
+func (h *histogram) coded() float32 {
+	s, taken, others := float32(0), float32(0), uint32(0)
+	for _, v := range h.n[:h.size] {
+		switch {
+		case v == 0:
+		case uint64(v)<<probBits < uint64(h.total):
+			s += probBits * float32(v)
+			taken += 1.0/probOne - float32(v)/float32(h.total)
+		default:
+			s += float32(v) * (log2(h.total) - log2(v))
+			others += v
+		}
+	}
+	// This is close to the logarithm of 1-taken for the few per cent it can be.
+	return s + float32(others)*taken*(1+taken/2)*math.Log2E
 }
 
 // apart is how many bits it takes to code two histograms as one.
@@ -321,6 +341,7 @@ func cluster(hs []histogram, limit int) ([]uint8, []histogram) {
 
 // A symbolCode writes the symbols of one cluster.
 type symbolCode struct {
+	config  uintConfig
 	freq    [maxSymbols]uint16
 	start   [maxSymbols]uint16
 	inverse [maxSymbols]uint64
@@ -330,75 +351,233 @@ type symbolCode struct {
 // An encoderCode is the counterpart of an entropyCode.
 type encoderCode struct {
 	clusters []uint8
-	config   uintConfig
 	logAlpha uint
+	sums     []histogram // of the clusters
 	probs    []quantized
 	codes    []symbolCode
+	// copies tells that some tokens have copyFlag, and that the last context
+	// is that of the distances. The shortest copy has the symbol first.
+	copies bool
+	first  uint32
 }
 
 var defaultConfig = uintConfig{16, 4, 2, 0}
 
 var histogramPool mem.Pool[histogram]
 
-// newCode makes a code that suits the given streams.
-func newCode(streams [][]token, contexts int, config uintConfig, workers int) *encoderCode {
-	hs := make([]histogram, contexts)
+// lengthSymbols is where the lengths of copies are counted.
+const lengthSymbols = maxSymbols - 48
+
+// newCode makes a code that suits the given streams. The configuration serves
+// to find contexts that are alike; each group of them gets its own then.
+func newCode(streams [][]token, contexts int, config uintConfig, copies bool, workers int) *encoderCode {
+	c := &encoderCode{logAlpha: 5, copies: copies}
+	if copies {
+		contexts++
+	}
+	hs := countTokens(&histogramPool, streams, contexts, workers, func(hs []histogram, s []token) {
+		for _, t := range s {
+			y, _, _ := config.splitValue(uint32(t))
+			if t&copyFlag != 0 {
+				y, _, _ = copyLengths.splitValue(uint32(t))
+				y += lengthSymbols
+			}
+			hs[t&^copyFlag>>32].n[y&(maxSymbols-1)]++
+		}
+	}, sumHistogram)
+	c.clusters, c.sums = cluster(hs, 128)
+	histogramPool.Put(hs)
+
+	limit := uint32(maxSymbols)
+	if copies {
+		limit = lengthSymbols
+	}
+	vs := countTokens(&valuePool, streams, len(c.sums), workers, func(vs []valueCounts, s []token) {
+		for _, t := range s {
+			if t&copyFlag == 0 {
+				vs[c.clusters[t>>32]][valueSlot(uint32(t))]++
+			}
+		}
+	}, sumValues)
+	c.codes = make([]symbolCode, len(c.sums))
+	par.Each(len(c.codes), workers, func(i int) { c.codes[i].config = vs[i].choose(limit, config) })
+	valuePool.Put(vs)
+
+	hs = countTokens(&histogramPool, streams, len(c.sums), workers, func(hs []histogram, s []token) {
+		for _, t := range s {
+			k := c.clusters[t&^copyFlag>>32]
+			y, _, _ := c.codes[k].config.splitValue(uint32(t))
+			if t&copyFlag != 0 {
+				y, _, _ = copyLengths.splitValue(uint32(t))
+				y += lengthSymbols
+			}
+			hs[k].n[y&(maxSymbols-1)]++
+		}
+	}, sumHistogram)
+	copy(c.sums, hs)
+	histogramPool.Put(hs)
+	if copies {
+		// The lengths follow the other symbols.
+		c.first = 8
+		for i := range c.sums {
+			for s, v := range c.sums[i].n[:lengthSymbols] {
+				if v > 0 {
+					c.first = max(c.first, uint32(s)+1)
+				}
+			}
+		}
+		for i := range c.sums {
+			h := &c.sums[i]
+			var lengths [maxSymbols - lengthSymbols]uint32
+			copy(lengths[:], h.n[lengthSymbols:])
+			clear(h.n[lengthSymbols:])
+			copy(h.n[c.first:], lengths[:])
+			h.size = 0
+			sumHistogram(h, &histogram{})
+		}
+	}
+	for i := range c.sums {
+		c.logAlpha = max(c.logAlpha, log2ceil(c.sums[i].size))
+	}
+	c.probs = make([]quantized, len(c.sums))
+	par.Each(len(c.sums), workers, func(i int) {
+		k := &c.codes[i]
+		if uint(k.config.exp) > c.logAlpha {
+			// No number needs more than a symbol.
+			k.config = uintConfig{1 << c.logAlpha, uint8(c.logAlpha), 0, 0}
+		}
+		c.probs[i] = c.sums[i].normalize()
+		k.fill(c.probs[i].p, c.logAlpha)
+	})
+	return c
+}
+
+// countTokens lets fn count the tokens of the streams in n counters, several
+// at a time, and adds up the results.
+func countTokens[T any](pool *mem.Pool[T], streams [][]token, n, workers int, fn func([]T, []token), sum func(a, b *T)) []T {
 	total := 0
 	for _, s := range streams {
 		total += len(s)
 	}
-	if n := min(par.Workers(workers), len(streams)); n > 1 && total > 32*contexts {
-		parts := make([][]histogram, n)
-		par.Each(n, workers, func(i int) {
-			parts[i] = histogramPool.Zeroed(contexts)
-			count(parts[i], streams[i*len(streams)/n:(i+1)*len(streams)/n], &config)
-		})
-		for _, p := range parts {
-			for i := range p {
-				if p[i].total > 0 {
-					hs[i].add(&p[i])
+	parts := make([][]T, 1)
+	if w := min(par.Workers(workers), len(streams)); w > 1 && total > 32*n {
+		parts = make([][]T, w)
+	}
+	par.Each(len(parts), workers, func(i int) {
+		parts[i] = pool.Zeroed(n)
+		for _, s := range streams[i*len(streams)/len(parts) : (i+1)*len(streams)/len(parts)] {
+			fn(parts[i], s)
+		}
+	})
+	all := parts[0]
+	var none T
+	for i := range all {
+		if len(parts) == 1 {
+			sum(&all[i], &none)
+		}
+		for _, p := range parts[1:] {
+			sum(&all[i], &p[i])
+		}
+	}
+	for _, p := range parts[1:] {
+		pool.Put(p)
+	}
+	return all
+}
+
+// sumHistogram adds b to a, neither of which has its total yet.
+func sumHistogram(a, b *histogram) {
+	a.total = 0
+	for i, v := range b.n {
+		a.n[i] += v
+		if a.n[i] > 0 {
+			a.total += a.n[i]
+			a.size = i + 1
+		}
+	}
+}
+
+// valueCounts has how often each small number occurs, and ranges of bigger
+// ones.
+type valueCounts [smallValues + 2*(32-smallBits)]uint32
+
+const (
+	smallBits   = 10
+	smallValues = 1 << smallBits
+)
+
+var valuePool mem.Pool[valueCounts]
+
+func valueSlot(v uint32) int {
+	if v < smallValues {
+		return int(v)
+	}
+	n := bits.Len32(v) - 1
+	return smallValues + 2*(n-smallBits) + int(v>>(uint(n-1)&31)&1)
+}
+
+func sumValues(a, b *valueCounts) {
+	for i, v := range b {
+		a[i] += v
+	}
+}
+
+// choose returns the configuration that takes the fewest bits while all symbols
+// are below the limit.
+func (c *valueCounts) choose(limit uint32, base uintConfig) uintConfig {
+	type entry struct{ value, count uint32 }
+	list := make([]entry, 0, 64)
+	for i, n := range c {
+		if n == 0 {
+			continue
+		}
+		v := uint32(i)
+		if i >= smallValues {
+			i -= smallValues
+			v = uint32(2+i&1) << (i>>1 + smallBits - 1)
+		}
+		list = append(list, entry{v, n})
+	}
+	if len(list) == 0 {
+		return base
+	}
+	largest := list[len(list)-1].value
+	price := func(g *uintConfig) float32 {
+		// The largest number of its range, not to go over the limit.
+		if y, _, _ := g.splitValue(largest | largest>>1 | uint32(1)<<g.lsb - 1); y >= limit {
+			return math.MaxFloat32
+		}
+		var h histogram
+		raw := float32(0)
+		for _, e := range list {
+			y, _, n := g.splitValue(e.value)
+			h.n[y&(maxSymbols-1)] += e.count
+			raw += float32(e.count) * float32(n)
+		}
+		sumHistogram(&h, &histogram{})
+		return raw + h.coded() + h.headerCost()
+	}
+	best, bestCost := base, price(&base)
+	for exp := range uint8(9) {
+		for msb := range min(exp, 3) + 1 {
+			for lsb := range min(exp-msb, 2) + 1 {
+				g := uintConfig{1 << exp, exp, msb, lsb}
+				if cost := price(&g); cost < bestCost {
+					best, bestCost = g, cost
+				}
+				if largest < g.split {
+					break
 				}
 			}
-			histogramPool.Put(p)
-		}
-	} else {
-		count(hs, streams, &config)
-	}
-	return newCodeFrom(hs, config, workers)
-}
-
-func count(hs []histogram, streams [][]token, config *uintConfig) {
-	for _, s := range streams {
-		for _, t := range s {
-			y, _, _ := config.splitValue(uint32(t))
-			hs[t>>32].n[y&(maxSymbols-1)]++
-		}
-	}
-	for i := range hs {
-		h := &hs[i]
-		for k, v := range h.n {
-			if v > 0 {
-				h.total += v
-				h.size = k + 1
+			if largest < 1<<exp {
+				break
 			}
 		}
+		if largest < 1<<exp {
+			break
+		}
 	}
-}
-
-func newCodeFrom(hs []histogram, config uintConfig, workers int) *encoderCode {
-	c := &encoderCode{config: config, logAlpha: 5}
-	var sums []histogram
-	c.clusters, sums = cluster(hs, 128)
-	for i := range sums {
-		c.logAlpha = max(c.logAlpha, log2ceil(sums[i].size))
-	}
-	c.probs = make([]quantized, len(sums))
-	c.codes = make([]symbolCode, len(sums))
-	par.Each(len(sums), workers, func(i int) {
-		c.probs[i] = sums[i].normalize()
-		c.codes[i].fill(c.probs[i].p, c.logAlpha)
-	})
-	return c
+	return best
 }
 
 // keepBits is how many bits below the top one of a probability are written.
@@ -629,14 +808,19 @@ func (w *bitWriter) config(c *uintConfig, logAlpha uint) {
 
 // write describes the code.
 func (c *encoderCode) write(w *bitWriter) {
-	w.flag(false) // no copies
+	w.flag(c.copies)
+	if c.copies {
+		w.u32(c.first, val(224), val(512), val(4096), from(15, 8))
+		w.u32(minCopy, val(3), val(4), from(2, 5), from(8, 9))
+		w.config(&copyLengths, 8)
+	}
 	if len(c.clusters) > 1 {
 		c.writeClusters(w)
 	}
 	w.flag(false) // no prefix codes
 	w.bits(uint64(c.logAlpha-5), 2)
-	for range c.probs {
-		w.config(&c.config, c.logAlpha)
+	for i := range c.codes {
+		w.config(&c.codes[i].config, c.logAlpha)
 	}
 	for i := range c.probs {
 		c.probs[i].write(w)
@@ -686,7 +870,7 @@ func (w *bitWriter) append(o *bitWriter) {
 
 // writeTokens writes a stream along with a code of its own.
 func writeTokens(w *bitWriter, ts []token, contexts int) {
-	c := newCode([][]token{ts}, contexts, defaultConfig, 1)
+	c := newCode([][]token{ts}, contexts, defaultConfig, false, 1)
 	c.write(w)
 	c.stream(w, ts)
 }
@@ -696,11 +880,14 @@ func writeTokens(w *bitWriter, ts []token, contexts int) {
 func (c *encoderCode) stream(w *bitWriter, ts []token) {
 	state := uint32(ansEnd)
 	total := uint(64)
-	cfg := c.config
 	for i := len(ts) - 1; i >= 0; i-- {
 		t := ts[i]
-		k := &c.codes[c.clusters[t>>32]]
-		s, raw, n := cfg.splitValue(uint32(t))
+		k := &c.codes[c.clusters[t&^copyFlag>>32]]
+		s, raw, n := k.config.splitValue(uint32(t))
+		if t&copyFlag != 0 {
+			s, raw, n = copyLengths.splitValue(uint32(t))
+			s += c.first
+		}
 		s &= maxSymbols - 1
 		f := uint32(k.freq[s])
 		chunk := uint64(raw)

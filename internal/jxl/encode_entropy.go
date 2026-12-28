@@ -69,20 +69,6 @@ func (w *bitWriter) u32(v uint32, a, b, c, d choice) {
 
 func (w *bitWriter) enum(v uint32) { w.u32(v, val(0), val(1), from(4, 2), from(6, 18)) }
 
-// half writes a float whose value has to fit in 16 bits.
-func (w *bitWriter) half(v float32) {
-	b := math.Float32bits(v)
-	exp := int(b>>23&255) - 112
-	switch {
-	case v == 0 || exp < -10:
-		w.bits(0, 16)
-	case exp <= 0:
-		w.bits(uint64(b>>16&0x8000|(b&0x7fffff|0x800000)>>(14-exp)), 16)
-	default:
-		w.bits(uint64(b>>16&0x8000|uint32(exp)<<10|b>>13&0x3ff), 16)
-	}
-}
-
 func unsigned(v int32) uint32 { return uint32(v<<1 ^ v>>31) }
 
 // A token is a number to write along with its context in the high half.

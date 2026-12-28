@@ -211,8 +211,7 @@ type lossyEncoder struct {
 // groupBlocks has the quantized coefficients of a group, the blocks one after
 // the other.
 type groupBlocks struct {
-	coefs  [3][]int16
-	tokens []token
+	coefs [3][]int16
 }
 
 const (
@@ -254,7 +253,7 @@ func (e *lossyEncoder) setDistance(d float32) {
 }
 
 // drawn tells a screenshot or drawing from a photograph by the pixels that
-// equal their neighbours. The smoothing that hides the edges of blocks in
+// equal their neighbors. The smoothing that hides the edges of blocks in
 // photographs costs bits at each sharp edge.
 func drawn(cs []*channel) bool {
 	c := cs[len(cs)/2] // green
@@ -639,9 +638,9 @@ func (e *lossyEncoder) write() []byte {
 		for _, c := range all[i].channels {
 			n += c.w * c.h
 		}
-		s := neighbourPool.Get().(*neighbours)
+		s := neighborPool.Get().(*neighbors)
 		streams[i] = s.tokens(tokenPool.Get(n)[:0], t, all[i].channels, all[i].id)
-		neighbourPool.Put(s)
+		neighborPool.Put(s)
 	})
 	code := newCode(streams, len(t.leaves), modularConfig, false, o.Workers)
 	code.write(w)

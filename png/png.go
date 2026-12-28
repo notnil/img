@@ -86,7 +86,7 @@ func parseHeader(b []byte) (h header, err error) {
 		ok = h.depth == 8 || h.depth == 16
 	}
 	if !ok {
-		return h, FormatError("bad colour type or bit depth")
+		return h, FormatError("bad color type or bit depth")
 	}
 	// Eight output bytes per pixel must fit comfortably in an int.
 	if uint64(w)*uint64(ht) > (1<<62)/8 || uint64(h.w)*uint64(h.h)*8 > uint64(^uint(0)>>1) {
@@ -126,7 +126,7 @@ func (h *header) model(trns bool, pal color.Palette) color.Model {
 	return color.NRGBAModel
 }
 
-// DecodeConfig returns the colour model and dimensions of a PNG image without
+// DecodeConfig returns the color model and dimensions of a PNG image without
 // decoding the pixels.
 func DecodeConfig(r io.Reader) (image.Config, error) {
 	var buf [33]byte

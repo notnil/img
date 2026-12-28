@@ -620,7 +620,7 @@ func (s *search) leaf(bs, x, y int, edges uint8) float32 {
 	return total
 }
 
-// chroma chooses how to code the colour of a block whose luma is done. The
+// chroma chooses how to code the color of a block whose luma is done. The
 // result is in trial 3.
 func (s *search) chroma(b *block, above, left *cell) *trial {
 	d, c, o := s.d, s.c, &s.e.opt

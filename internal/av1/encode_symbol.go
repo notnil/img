@@ -171,17 +171,6 @@ func (e *symEncoder) high(cdf *[4]uint16, tok int) {
 	}
 }
 
-func (e *symEncoder) uniform(v, n int) {
-	l := bits.Len(uint(n))
-	m := 1<<l - n
-	if v < m {
-		e.bits(v, l-1)
-	} else {
-		e.bits((v+m)>>1, l-1)
-		e.bits((v+m)&1, 1)
-	}
-}
-
 func (e *symEncoder) golomb(v int) {
 	v++
 	n := bits.Len(uint(v)) - 1

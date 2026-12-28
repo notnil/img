@@ -36,7 +36,7 @@ func TestRoundTrip(t *testing.T) {
 				if o.Lossless && !strings.Contains(name, "64") && name != "Gray16" {
 					tol := 0
 					if name == "RGBAalpha" {
-						tol = 256 // premultiplied colour is not exact to begin with
+						tol = 256 // premultiplied color is not exact to begin with
 					}
 					if err := testimg.Equal(got, m, tol); err != nil {
 						t.Fatalf("%s: %v", label, err)

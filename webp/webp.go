@@ -4,7 +4,7 @@
 // for lossy images, *image.NYCbCrA for lossy images with an alpha channel and
 // *image.NRGBA for lossless ones. For animations it returns the first frame.
 // Unlike that package it scales the limited range luma and chroma of WebP to
-// the full range that image.YCbCr stands for, so colours come out right.
+// the full range that image.YCbCr stands for, so colors come out right.
 package webp
 
 import (
@@ -126,7 +126,7 @@ func DecodeBytes(data []byte) (image.Image, error) {
 	return &image.NYCbCrA{YCbCr: *m, A: a, AStride: m.Rect.Dx()}, nil
 }
 
-// DecodeConfig returns the colour model and dimensions of a WebP image
+// DecodeConfig returns the color model and dimensions of a WebP image
 // without decoding it.
 func DecodeConfig(r io.Reader) (image.Config, error) {
 	data, release, err := input.ReadAll(r)

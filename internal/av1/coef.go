@@ -124,7 +124,7 @@ func (t *tile) txType(d *txInfo, b *block, plane, inherited int) int {
 }
 
 // coefs parses one transform block, appends it to the output and returns its
-// type and the context value neighbours will see.
+// type and the context value neighbors will see.
 func (t *tile) coefs(b *block, tx, plane, inherited int, a, l []uint8) (int, uint8) {
 	d := &txDims[tx]
 	s, c := &t.sym, &t.cdf.coef

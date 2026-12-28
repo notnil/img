@@ -35,9 +35,6 @@ type Options struct {
 	Workers int
 }
 
-// minRowsWork is the number of filtered bytes worth handing to a goroutine.
-const minWork = 128 << 10
-
 type source struct {
 	w, h   int
 	depth  int

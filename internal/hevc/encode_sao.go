@@ -11,12 +11,6 @@ type saoStats struct {
 	bands [32]tally
 }
 
-// saoDecision is a choice for a coding tree block.
-type saoDecision struct {
-	saoParams
-	cost float32
-}
-
 // gain is the change of the cost when v is added to all samples of a tally.
 func (t tally) gain(v int32, inv float32) float32 {
 	return float32(float32(v*(t.n*v-2*t.sum)) * inv)
@@ -168,7 +162,7 @@ func (e *encoder) chooseOffsets() {
 		if y > 0 {
 			total += alone
 		}
-		// Or those of a neighbour.
+		// Or those of a neighbor.
 		for i, ok := range [2]bool{x > 0, y > 0} {
 			if !ok {
 				continue
@@ -226,7 +220,7 @@ func (e *encoder) measure(t *saoStats, c, x, y int) {
 	}
 }
 
-// saoTallyScalar sorts samples by how they compare with neighbours on both
+// saoTallyScalar sorts samples by how they compare with neighbors on both
 // sides.
 func saoTallyScalar(t *[5]tally, src, pix, a, b []uint16) {
 	pix, a, b = pix[:len(src)], a[:len(src)], b[:len(src)]

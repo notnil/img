@@ -48,8 +48,8 @@ type layout struct {
 	kind        kind
 	pal         color.Palette
 	pal64       []color.RGBA64
-	alpha       bool // the sample after the colours is alpha
-	colors      int  // colour samples per pixel
+	alpha       bool // the sample after the colors is alpha
+	colors      int  // color samples per pixel
 	subH, subV  int
 	tiled       bool
 	reverseBits bool
@@ -164,7 +164,7 @@ func (f *file) layout(d dir) (*layout, error) {
 	case l.photo == photoPalette:
 		cm, ok := d[tagColorMap]
 		if !ok || l.bps > 16 || cm.typ != 3 || cm.n < 3<<l.bps {
-			return nil, FormatError("bad colour map")
+			return nil, FormatError("bad color map")
 		}
 		n := 1 << l.bps
 		l.pal64 = make([]color.RGBA64, n)
@@ -336,7 +336,7 @@ func (f *file) decode(d dir) (image.Image, error) {
 	case compNone, compLZW, compDeflate, compDeflateOld, compPackBits, compJPEG:
 	case compCCITT, compG3, compG4:
 		if l.bps != 1 || l.spp != 1 {
-			return nil, FormatError("fax compression of a colour image")
+			return nil, FormatError("fax compression of a color image")
 		}
 	case compOldJPEG:
 		return f.oldJPEG(d, l)
@@ -896,7 +896,7 @@ func (l *layout) ycbcr(raw []byte, rb int, out []byte, stride, w, h int) {
 }
 
 // adobeRGB is an APP14 segment stating that components are stored as they
-// are, without a colour transform.
+// are, without a color transform.
 var adobeRGB = []byte("\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00")
 
 func (l *layout) jpegBlock(src, out []byte, stride, w, h int) error {
@@ -965,7 +965,7 @@ func (l *layout) place(m image.Image, out []byte, stride, w, h int) error {
 			}
 			copy(o[:4*w], m.Pix[y*m.Stride:])
 		default:
-			return UnsupportedError("JPEG colour type")
+			return UnsupportedError("JPEG color type")
 		}
 	}
 	return nil

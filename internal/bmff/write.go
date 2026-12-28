@@ -16,7 +16,7 @@ type Picture struct {
 	Depth     int
 	Channels  int
 
-	// Colour description code points.
+	// Color description code points.
 	Primaries, Transfer, Matrix int
 	FullRange                   bool
 }
@@ -131,7 +131,7 @@ func Write(out io.Writer, brand string, compatible []string, pic Picture, alpha 
 								w.u32(1)
 							}
 							for _, p := range it.Pad {
-								w.u32(-p) // from centre to centre, in halves
+								w.u32(-p) // from center to center, in halves
 								w.u32(2)
 							}
 						})

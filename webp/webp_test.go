@@ -31,7 +31,7 @@ func TestSIMD(t *testing.T) {
 		addColorScalar(b, code)
 		for i := range a {
 			if a[i] != b[i] {
-				t.Fatalf("colour transforms differ at %d of %d", i, n)
+				t.Fatalf("color transforms differ at %d of %d", i, n)
 			}
 		}
 		for mode := range 16 {

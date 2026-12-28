@@ -67,7 +67,7 @@ func (s *seqHeader) marshal() []byte {
 	if s.profile != 1 {
 		w.flag(s.mono)
 	}
-	w.put(1, 1) // colour description
+	w.put(1, 1) // color description
 	w.put(s.pri, 8)
 	w.put(s.trc, 8)
 	w.put(s.mtrx, 8)

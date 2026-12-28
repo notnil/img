@@ -17,7 +17,7 @@ const DefaultQuality = 75
 // Options configures Encode. A nil pointer selects lossy compression with the
 // default quality.
 type Options struct {
-	// Lossless keeps every pixel, including the colour of transparent ones.
+	// Lossless keeps every pixel, including the color of transparent ones.
 	Lossless bool
 	// Quality of lossy compression ranges from 1 to 100; 0 means
 	// DefaultQuality.

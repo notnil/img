@@ -19,7 +19,7 @@ var (
 )
 
 // exact returns m unchanged as a paletted image, stored in out, if it has at
-// most n colours.
+// most n colors.
 func exact(out, p []byte, stride, w, h, n int) *image.Paletted {
 	const size = 1024
 	var key [size]uint32
@@ -64,14 +64,14 @@ func exact(out, p []byte, stride, w, h, n int) *image.Paletted {
 	return &image.Paletted{Pix: out, Stride: w, Rect: image.Rect(0, 0, w, h), Palette: cp}
 }
 
-// Colours are counted in 5:6:5 bins that also keep the sums of their members.
+// Colors are counted in 5:6:5 bins that also keep the sums of their members.
 type bin struct{ n, r, g, b uint32 }
 
 func binOf(r, g, b byte) uint32 {
 	return uint32(r>>3)<<11 | uint32(g>>2)<<5 | uint32(b>>3)
 }
 
-// point is an occupied bin: its mean colour and weight.
+// point is an occupied bin: its mean color and weight.
 type point struct {
 	c   [3]float32
 	n   float32
@@ -135,7 +135,7 @@ func histogram(p []byte, stride, w, h, workers int) (pts []point, transparent bo
 
 type box struct {
 	pts  []point
-	err  float64 // squared error if the box became one colour
+	err  float64 // squared error if the box became one color
 	axis int
 }
 
@@ -299,7 +299,7 @@ func palette(pts []point, n, workers int) *centers {
 	return c
 }
 
-// quantize reduces m to at most n colours. The pixels of the result go back to
+// quantize reduces m to at most n colors. The pixels of the result go back to
 // mem.Bytes when it is no longer needed.
 func quantize(m image.Image, n int, dither bool, workers int) *image.Paletted {
 	w, h := m.Bounds().Dx(), m.Bounds().Dy()
@@ -355,7 +355,7 @@ func quantize(m image.Image, n int, dither bool, workers int) *image.Paletted {
 		return out
 	}
 
-	// Floyd-Steinberg reaches colours that are not in the image, so bins are
+	// Floyd-Steinberg reaches colors that are not in the image, so bins are
 	// resolved when they are first needed.
 	known := make([]bool, 1<<16)
 	for _, q := range pts {

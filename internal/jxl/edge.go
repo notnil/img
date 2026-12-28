@@ -2,7 +2,7 @@ package jxl
 
 import "github.com/notnil/img/internal/mem"
 
-// An edgeFilter averages each pixel with neighbours whose surroundings look
+// An edgeFilter averages each pixel with neighbors whose surroundings look
 // the same.
 type edgeFilter struct {
 	sigma   []float32 // negative inverse for each block
@@ -22,18 +22,18 @@ var (
 const sigmaUnit = -1.1715728752538099024
 
 const (
-	maxNeighbours = 12
-	diffRing      = 8 // rows of differences to keep, more than any filter spans
+	maxNeighbors = 12
+	diffRing     = 8 // rows of differences to keep, more than any filter spans
 )
 
 // edgeRow is what filtering a row takes. All rows start at the first pixel.
 type edgeRow struct {
-	// near are the neighbours by direction and component, and self the pixels.
-	near [maxNeighbours][3][]float32
+	// near are the neighbors by direction and component, and self the pixels.
+	near [maxNeighbors][3][]float32
 	self [3][]float32
-	// diff is how much the pixels differ from each neighbour. For a cross it
+	// diff is how much the pixels differ from each neighbor. For a cross it
 	// starts one pixel early, and above and below are the rows next to it.
-	diff, above, below [maxNeighbours][]float32
+	diff, above, below [maxNeighbors][]float32
 	n                  int
 	cross              bool
 	mul                [8]float32 // of sigma, by column of the block
@@ -49,10 +49,10 @@ func (e edgeFilter) stage(from *stage, strength float32) *stage {
 		arm = 1
 	}
 	s := newStage(from, from.w, from.h, from.n, reach+arm)
-	// The difference to a neighbour is also that of the neighbour to the pixel,
+	// The difference to a neighbor is also that of the neighbor to the pixel,
 	// so half of the directions will do. The others are at slot and shifted.
 	type half struct{ slot, dx, dy int }
-	var halves [maxNeighbours]half
+	var halves [maxNeighbors]half
 	slots := 0
 	for i, o := range e.offsets {
 		if o[1] > 0 || o[1] == 0 && o[0] > 0 {
@@ -72,7 +72,7 @@ func (e edgeFilter) stage(from *stage, strength float32) *stage {
 	}
 	s.extra = mem.Float32.Get(s.size * slots * diffRing)
 	diffs := s.extra
-	var have [maxNeighbours][diffRing]int // row held, plus one
+	var have [maxNeighbors][diffRing]int // row held, plus one
 	base := func(slot int) (o [2]int) {
 		for i, h := range halves[:len(e.offsets)] {
 			if h.slot == slot && h.dx == 0 && h.dy == 0 {
@@ -81,7 +81,7 @@ func (e edgeFilter) stage(from *stage, strength float32) *stage {
 		}
 		return
 	}
-	var bases [maxNeighbours][2]int
+	var bases [maxNeighbors][2]int
 	for i := range slots {
 		bases[i] = base(i)
 	}
@@ -101,7 +101,7 @@ func (e edgeFilter) stage(from *stage, strength float32) *stage {
 			b[c] = from.row(c, y+o[1])[pad-3+o[0]:]
 		}
 		// From 3 before the row to 3 after it, though the last ones may lack a
-		// neighbour and are not used.
+		// neighbor and are not used.
 		diffRow(row[pad-3:], &a, &b, e.scales, s.w+6)
 		return row
 	}

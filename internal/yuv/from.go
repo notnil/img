@@ -16,7 +16,7 @@ type Layout struct {
 }
 
 // FromImage converts an image to full range planes, of eight bits or, from
-// images that have more, ten. Colour uses the BT.601 matrix of JFIF. The
+// images that have more, ten. Color uses the BT.601 matrix of JFIF. The
 // second frame holds the opacity and is nil if every pixel is opaque.
 func FromImage(m image.Image, o Layout) (*Frame, *Frame) {
 	r := m.Bounds()

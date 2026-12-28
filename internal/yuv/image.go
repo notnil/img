@@ -211,7 +211,7 @@ func (f *Frame) Image(alpha *Frame, premultiplied bool, workers int) image.Image
 	return &image.RGBA{Pix: pix, Stride: stride, Rect: r}
 }
 
-// clampAlpha keeps premultiplied colours valid after rounding.
+// clampAlpha keeps premultiplied colors valid after rounding.
 func clampAlpha(row []uint8, wide bool) {
 	if wide {
 		for i := 0; i+8 <= len(row); i += 8 {

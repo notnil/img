@@ -62,7 +62,7 @@ func init() {
 	image.RegisterFormat("jpeg", "\xff\xd8", Decode, DecodeConfig)
 }
 
-// DecodeConfig returns the colour model and dimensions of a JPEG image
+// DecodeConfig returns the color model and dimensions of a JPEG image
 // without decoding it.
 func DecodeConfig(r io.Reader) (image.Config, error) {
 	d := &decoder{}

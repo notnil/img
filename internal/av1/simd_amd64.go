@@ -9,7 +9,6 @@ var hasAVX2 = archsimd.X86.AVX2()
 type (
 	i16 = archsimd.Int16x16
 	i32 = archsimd.Int32x8
-	u32 = archsimd.Uint32x8
 )
 
 // joinLanes puts the quadwords of two packed vectors back in order.

@@ -5,7 +5,7 @@ import (
 	"math"
 )
 
-// same reports whether two images have equal pixels, ignoring the colour of
+// same reports whether two images have equal pixels, ignoring the color of
 // fully transparent ones.
 func same(a, b image.Image) bool {
 	if a == nil || b == nil || a.Bounds().Size() != b.Bounds().Size() {

@@ -58,23 +58,22 @@ func (h *modularHeader) write(w *bitWriter) {
 
 var defaultWeights = weightedHeader{16, 10, [5]int64{7, 7, 7, 0, 0}, [4]uint32{13, 12, 12, 12}}
 
-// neighbours has the properties of a row of pixels, by number, and what
+// neighbors has the properties of a row of pixels, by number, and what
 // predictors say.
-type neighbours struct {
-	props   [firstRefProp + propsPerRef][]int32
-	preds   [numPredictors][]int32
-	space   []int32
-	up, uu  []int32
-	wp      weighted
-	nodes   []treeNode
-	lut     [2 * lutHalf]uint32
-	refs    []int32
-	samples []int32
+type neighbors struct {
+	props  [firstRefProp + propsPerRef][]int32
+	preds  [numPredictors][]int32
+	space  []int32
+	up, uu []int32
+	wp     weighted
+	nodes  []treeNode
+	lut    [2 * lutHalf]uint32
+	refs   []int32
 }
 
-var neighbourPool = sync.Pool{New: func() any { return new(neighbours) }}
+var neighborPool = sync.Pool{New: func() any { return new(neighbors) }}
 
-func (n *neighbours) start(w int) {
+func (n *neighbors) start(w int) {
 	const rows = firstRefProp + propsPerRef + numPredictors
 	if cap(n.space) < w*rows {
 		n.space = make([]int32, w*rows)
@@ -92,7 +91,7 @@ func (n *neighbours) start(w int) {
 
 // row fills in what the tree needs for row y of channel c, which has to be
 // done from the top when the weighted predictor is among that.
-func (n *neighbours) row(c *channel, y int, props, preds uint32) {
+func (n *neighbors) row(c *channel, y int, props, preds uint32) {
 	cur, up, uu := c.row(y), n.up, n.uu
 	w := c.w
 	switch {
@@ -181,7 +180,7 @@ func (t *tree) usage(nodes []treeNode) (props, preds uint32) {
 }
 
 // flatten turns a tree over one property into a table, as clusterTable does.
-func (n *neighbours) flatten(leaves []leaf) (prop int32, pred uint8, ok bool) {
+func (n *neighbors) flatten(leaves []leaf) (prop int32, pred uint8, ok bool) {
 	prop = -1
 	for i, d := range n.nodes {
 		if d.prop < 0 {
@@ -218,7 +217,7 @@ func (n *neighbours) flatten(leaves []leaf) (prop int32, pred uint8, ok bool) {
 }
 
 // tokens appends the residuals of the channels of one stream.
-func (n *neighbours) tokens(out []token, t *tree, channels []*channel, stream int) []token {
+func (n *neighbors) tokens(out []token, t *tree, channels []*channel, stream int) []token {
 	for ci, c := range channels {
 		if c.w == 0 || c.h == 0 {
 			continue
@@ -262,7 +261,7 @@ func (n *neighbours) tokens(out []token, t *tree, channels []*channel, stream in
 	return out
 }
 
-func (n *neighbours) references(m *modular, ci, y int) {
+func (n *neighbors) references(m *modular, ci, y int) {
 	w := m.channels[ci].w
 	r := n.refs[:w*propsPerRef]
 	m.references(ci, y, 1, r)
@@ -418,7 +417,6 @@ type stream struct {
 	header   modularHeader
 	id       int
 	channels []*channel
-	tokens   []token
 }
 
 func encodeLossless(info *Info, cs []*channel, o *EncodeOptions) []byte {
@@ -466,9 +464,9 @@ func encodeLossless(info *Info, cs []*channel, o *EncodeOptions) []byte {
 			n += c.w * c.h
 			widths[i] = max(widths[i], c.w)
 		}
-		s := neighbourPool.Get().(*neighbours)
+		s := neighborPool.Get().(*neighbors)
 		streams[i] = s.tokens(tokenPool.Get(n)[:0], tr, all[i].channels, all[i].id)
-		neighbourPool.Put(s)
+		neighborPool.Put(s)
 	})
 	for _, c := range own {
 		c.release()

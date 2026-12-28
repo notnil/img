@@ -233,7 +233,9 @@ func (r *bitReader) refSet(i, count int, sets []int) int {
 		r.ue()
 		n := 0
 		for range sets[i-back] + 1 {
-			if r.bit() || r.bit() {
+			// Used by this picture, or else kept for later ones.
+			used := r.bit()
+			if used || r.bit() {
 				n++
 			}
 		}
@@ -247,7 +249,7 @@ func (r *bitReader) refSet(i, count int, sets []int) int {
 	return n
 }
 
-// usability reads the video usability information for its colour description.
+// usability reads the video usability information for its color description.
 func (s *sps) usability(r *bitReader, layers int) {
 	if r.bit() && r.bits(8) == 255 {
 		r.bits(32)

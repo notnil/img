@@ -12,7 +12,7 @@ type mvCandidate struct {
 	weight int
 }
 
-// mvStack collects the vectors of neighbouring blocks.
+// mvStack collects the vectors of neighboring blocks.
 type mvStack struct {
 	c [8]mvCandidate
 	n int

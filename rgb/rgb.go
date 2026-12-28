@@ -2,7 +2,7 @@
 //
 // The decoders of JPEG, WebP, AVIF and HEIC return most photographs as
 // *image.YCbCr, which is what the files hold: it takes less than half the
-// memory of RGB and loses nothing when it is encoded again. The colour of a
+// memory of RGB and loses nothing when it is encoded again. The color of a
 // single pixel, as the At method and image/draw see it, then comes from the
 // nearest chroma sample. Convert interpolates between the samples, as browsers
 // and the C libraries do, which is closer to the original picture.

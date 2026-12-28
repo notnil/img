@@ -76,7 +76,7 @@ func (p *picture) offset(workers int) {
 	if !p.sao {
 		return
 	}
-	restricted := false // some block may not look at its neighbours
+	restricted := false // some block may not look at its neighbors
 	for _, h := range p.slices {
 		restricted = restricted || !h.across
 	}
@@ -163,7 +163,7 @@ func (p *picture) offsetRow(c, r, h int, src []uint16, st int, restricted bool) 
 				o := st + 1 + x0 + y*st
 				saoEdges(dst[y*pl.Stride:][:w], src[o:], src[o-d:], src[o+d:], &offsets, 1<<depth-1)
 			}
-			// Put back the samples whose neighbours are out of reach.
+			// Put back the samples whose neighbors are out of reach.
 			keep := func(x, y, w, h int) {
 				for j := range h {
 					copy(dst[(y+j)*pl.Stride+x:][:w], in[(y+j)*st+x:])
@@ -255,7 +255,7 @@ func saoBandsScalar(dst, src []uint16, offset *[4]int16, first, depth int) {
 	}
 }
 
-// saoEdgesScalar compares each sample with a neighbour on both sides. offsets
+// saoEdgesScalar compares each sample with a neighbor on both sides. offsets
 // holds what to add for a valley, a concave corner, nothing, a convex corner
 // and a peak.
 func saoEdgesScalar(dst, src, a, b []uint16, offsets *[5]int16, maxv int32) {

@@ -319,7 +319,7 @@ func cdefFilter(dst []uint16, st int, tmp *cdefBlock, w, h int, c *cdefParams) {
 	archsimd.ClearAVXUpperBits()
 }
 
-// constrain limits the difference between a neighbour and a sample. It shifts by
+// constrain limits the difference between a neighbor and a sample. It shifts by
 // n with a multiplication by 1<<(15-n), as shifts by a variable count are slow.
 func constrain(v, px i16, strength, shift archsimd.Uint16x16) i16 {
 	d := v.Sub(px)

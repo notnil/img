@@ -175,7 +175,7 @@ func filterRow(ft byte, dst, cur, prev []byte, bpp int) int {
 	if !hasAVX2 || n < bpp+32 {
 		return filterScalar(ft, dst, cur, prev, bpp, 0)
 	}
-	// Bytes without a left neighbour.
+	// Bytes without a left neighbor.
 	sum := filterScalar(ft, dst[:bpp], cur[:bpp], prev[:bpp], bpp, 0)
 	d, s, p := unsafe.Pointer(&dst[:n][0]), unsafe.Pointer(&cur[0]), unsafe.Pointer(&prev[:n][0])
 	var acc archsimd.Uint64x4

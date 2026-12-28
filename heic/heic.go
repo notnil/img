@@ -101,7 +101,7 @@ func DecodeBytes(data []byte) (image.Image, error) {
 	return m.Image(alpha, premultiplied, 0), nil
 }
 
-// DecodeConfig returns the colour model and dimensions of an HEIC image
+// DecodeConfig returns the color model and dimensions of an HEIC image
 // without decoding it.
 func DecodeConfig(r io.Reader) (image.Config, error) {
 	data, release, err := input.ReadAll(r)
@@ -130,7 +130,7 @@ func DecodeConfig(r io.Reader) (image.Config, error) {
 	if !ok {
 		w, h = m.W, m.H
 	}
-	if c := it.Colour(); c.Set {
+	if c := it.Color(); c.Set {
 		m.Matrix, m.Primaries, m.FullRange = c.Matrix, c.Primaries, c.FullRange
 	}
 	a, pre := f.Alpha(it)

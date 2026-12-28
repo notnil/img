@@ -58,7 +58,7 @@ func (e *encoder) chooseDeblocking() {
 			if y1-y0 > 2 {
 				trial.deblock(p, y0+2, y1, false)
 			}
-			// The first and last lines lack a neighbour.
+			// The first and last lines lack a neighbor.
 			o += 4 * pl.Stride
 			lines := (y1-y0)*4 - 8
 			sums[i] = diff.SSE(pl.Pix[o:], src.Pix[o:], pl.Stride, src.Stride, pl.W, max(lines, 0))
@@ -120,7 +120,7 @@ func (e *encoder) chooseDeblocking() {
 
 // Strengths worth trying: the strength across the direction of an edge is
 // above the two bits of the other.
-var cdefChoices = []int{0, 1<<2 | 0, 2<<2 | 1, 4<<2 | 1, 7<<2 | 2, 1, 1<<2 | 1, 2 << 2, 3<<2 | 2, 5<<2 | 1, 10<<2 | 3, 2}
+var cdefChoices = []int{0, 1 << 2, 2<<2 | 1, 4<<2 | 1, 7<<2 | 2, 1, 1<<2 | 1, 2 << 2, 3<<2 | 2, 5<<2 | 1, 10<<2 | 3, 2}
 
 // chooseCDEF picks a few strengths of the directional filter for the picture
 // and one of them for each block of 64x64.

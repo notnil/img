@@ -89,7 +89,7 @@ func decodeLossless(b []byte) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A tile of constant colour costs no bits, so the size of the file says
+	// A tile of constant color costs no bits, so the size of the file says
 	// little about that of the image; only guard against absurd claims.
 	if w*h > 1<<26 && len(b) < w*h>>16 {
 		return nil, FormatError("image too large for the file")
@@ -482,7 +482,7 @@ func (d *llDecoder) image(out []uint32, w, h int, top bool, progress func(rows i
 	if d.read(1) == 1 {
 		cacheBits = d.read(4)
 		if cacheBits < 1 || cacheBits > 11 {
-			return FormatError("bad colour cache size")
+			return FormatError("bad color cache size")
 		}
 	}
 	nGroups := 1
@@ -706,7 +706,7 @@ func (d *llDecoder) image(out []uint32, w, h int, top bool, progress func(rows i
 				}
 				i := int(s) - numLiteral - numLength
 				if i >= len(cache) {
-					return FormatError("bad colour cache index")
+					return FormatError("bad color cache index")
 				}
 				out[pos] = cache[i]
 				pos++

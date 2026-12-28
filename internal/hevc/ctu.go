@@ -21,7 +21,7 @@ type worker struct {
 	savedRice [4]uint8
 
 	ctbX, ctbY int  // position of the coding tree block in samples
-	left, up   bool // whether the neighbouring coding tree blocks can be used
+	left, up   bool // whether the neighboring coding tree blocks can be used
 	upLeft     bool
 	upRight    bool
 
@@ -349,7 +349,7 @@ func (w *worker) modes(x, y, lg int, split bool) {
 
 var chromaModes = [4]int{modePlanar, modeVer, modeHor, modeDC}
 
-// candidates are the likely modes of a block between neighbours with modes a
+// candidates are the likely modes of a block between neighbors with modes a
 // and b.
 func candidates(a, b int) [3]int {
 	if a == b {

@@ -212,7 +212,7 @@ func clampHalf(l, t, tl uint64) uint64 {
 }
 
 // unpredict adds the prediction to n pixels. p starts at the top left
-// neighbour of the first of them, which is at p[w+1].
+// neighbor of the first of them, which is at p[w+1].
 func unpredictScalar(mode int, p []uint32, w, n int) {
 	cur := p[w : w+n+1]
 	up := p[:n+2]

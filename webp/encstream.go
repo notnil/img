@@ -15,7 +15,7 @@ func index(probs *tokenProbs, p *uint8) int {
 	return int(uintptr(unsafe.Pointer(p)) - uintptr(unsafe.Pointer(probs)))
 }
 
-// contexts returns the state of the neighbours before each row, which only
+// contexts returns the state of the neighbors before each row, which only
 // depends on which blocks have levels, so that rows can be coded apart.
 func (e *vp8Encoder) contexts() [][][9]uint8 {
 	rows := make([][][9]uint8, e.mbh)
@@ -68,8 +68,7 @@ func (e *vp8Encoder) adapt() {
 	probs := &tokenProbs{}
 	par.Each(parts, e.workers, func(k int) {
 		n := &counts[k]
-		var fn func(p *uint8, fixed uint8, b bool) bool
-		fn = func(p *uint8, _ uint8, b bool) bool {
+		fn := func(p *uint8, _ uint8, b bool) bool {
 			if p != nil {
 				n[index(probs, p)][b2i(b)]++
 			}
@@ -115,7 +114,7 @@ func (e *vp8Encoder) nParts() int {
 // header writes the first partition: parameters and modes.
 func (e *vp8Encoder) header() []byte {
 	w := newBoolWriter(e.mbw*e.mbh*4 + 256)
-	w.uint(0, 2) // colour space and clamping
+	w.uint(0, 2) // color space and clamping
 	w.uint(0, 1) // no segments
 	w.uint(0, 1) // normal loop filter
 	level := clampInt(int(e.quant.y1[1])*3/10, 0, 63)

@@ -410,7 +410,6 @@ type groupScratch struct {
 	nonzeros [][3][32 * 32]uint8
 	streams  []symbols
 	bases    []int
-	alphaRow []int32
 }
 
 func (s *groupScratch) init(passes int) {

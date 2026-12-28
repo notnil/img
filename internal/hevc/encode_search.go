@@ -47,7 +47,6 @@ type search struct {
 	keep   [32 * 32]uint16
 	saved  [6][3][32 * 32]uint16
 	rank   float32 // the best one of the last unit, per sample
-	hasTop bool
 }
 
 func newSearch(e *encoder) *search {
@@ -472,7 +471,7 @@ func (s *search) unit(x, y, lg, depth int, limit float32) float32 {
 		four(unit{parts: true}, s.p.bin[ctxPart][0])
 	}
 	if best < limit && s.chroma != 0 {
-		best += s.colour(&u, x, y, lg)
+		best += s.color(&u, x, y, lg)
 	}
 	s.out.units = append(s.out.units, u)
 	if best >= limit {
@@ -481,8 +480,8 @@ func (s *search) unit(x, y, lg, depth int, limit float32) float32 {
 	return best
 }
 
-// colour codes the chroma of a unit and returns the cost.
-func (s *search) colour(u *unit, x, y, lg int) float32 {
+// color codes the chroma of a unit and returns the cost.
+func (s *search) color(u *unit, x, y, lg int) float32 {
 	x, y = x>>s.subX, y>>s.subY
 	clg := lg - s.subX
 	split := u.split && clg > 2

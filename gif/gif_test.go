@@ -37,14 +37,14 @@ func TestLossless(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := testimg.Equal(m, got, 0); err != nil {
-				t.Fatalf("%d colours %v: %v", n, s, err)
+				t.Fatalf("%d colors %v: %v", n, s, err)
 			}
 			std, err := stdgif.Decode(bytes.NewReader(enc))
 			if err != nil {
-				t.Fatalf("%d colours %v: stdlib: %v", n, s, err)
+				t.Fatalf("%d colors %v: stdlib: %v", n, s, err)
 			}
 			if err := testimg.Equal(m, std, 0); err != nil {
-				t.Fatalf("%d colours %v: stdlib: %v", n, s, err)
+				t.Fatalf("%d colors %v: stdlib: %v", n, s, err)
 			}
 		}
 	}

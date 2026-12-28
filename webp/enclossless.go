@@ -10,7 +10,7 @@ import (
 	"github.com/notnil/img/internal/par"
 )
 
-// A token is a literal pixel, a colour cache index or a copy. The kind is in
+// A token is a literal pixel, a color cache index or a copy. The kind is in
 // the top two bits; copies have their length above bit 32 and the distance
 // code below.
 type token uint64
@@ -157,7 +157,7 @@ func find(p []uint32, prev []int32, i, w, end, depth int) (m match) {
 	return m
 }
 
-// parse turns p[lo:hi] into tokens without the colour cache.
+// parse turns p[lo:hi] into tokens without the color cache.
 func parseGreedy(p []uint32, prev []int32, w, lo, hi, depth int) []token {
 	toks := tokenPool.Get(hi - lo)[:0]
 	for i := lo; i < hi; {
@@ -365,7 +365,7 @@ func entropy(p histogram) float32 {
 	return max(sum+float32(n)*log2(n), float32(n)) + 40 + 3*float32(used) + 2.5*float32(runs)
 }
 
-// withCache goes through the tokens of p in order with a colour cache of 1<<bits
+// withCache goes through the tokens of p in order with a color cache of 1<<bits
 // entries and adds them to hist, if it is not nil. With change set, literals
 // that the cache holds are replaced.
 func withCache(p []uint32, chunks [][]token, bits int, hist histogram, change bool) {
@@ -401,7 +401,7 @@ func withCache(p []uint32, chunks [][]token, bits int, hist histogram, change bo
 }
 
 // image writes p, w pixels wide, as an entropy coded image. Only the main
-// image may use the colour cache and several sets of codes.
+// image may use the color cache and several sets of codes.
 func (e *llEncoder) image(p []uint32, w int, top bool) {
 	h := len(p) / w
 	prev := links(p)
@@ -427,7 +427,7 @@ func (e *llEncoder) image(p []uint32, w int, top bool) {
 		chunks[i] = parseGreedy(p, prev, w, lo, hi, depth)
 	})
 	if !top {
-		e.w.Put(0, 1) // no colour cache
+		e.w.Put(0, 1) // no color cache
 		e.tokens(chunks, make([]int, n), w, h, 0, nil, 0, workers)
 		return
 	}
@@ -486,7 +486,7 @@ func (e *llEncoder) image(p []uint32, w int, top bool) {
 	e.tokens(chunks, starts, w, h, cacheBits, groups, bits, workers)
 }
 
-// pickCache decides on a size for the colour cache and applies it. It also
+// pickCache decides on a size for the color cache and applies it. It also
 // returns the counts of the final tokens.
 func (e *llEncoder) pickCache(p []uint32, chunks [][]token, workers int) (bits int, hist histogram) {
 	sizes := []int{0, 10, 8, 6, 4}

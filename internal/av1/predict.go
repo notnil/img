@@ -3,7 +3,7 @@ package av1
 var modeAngles = [8]int{90, 180, 45, 135, 113, 157, 203, 67}
 
 // predict fills a transform block of plane p at the given position, in units
-// of four samples, from its neighbours.
+// of four samples, from its neighbors.
 func (r *recon) predict(p, mode, delta, x, y, tw, th int, haveTR, haveBL, smooth bool) {
 	d := r.d
 	pl := &d.pl[p]

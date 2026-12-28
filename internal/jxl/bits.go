@@ -21,8 +21,6 @@ func (e streamError) Error() string { return e.msg }
 // error on the same goroutine.
 func fail(format string, args ...any) { panic(streamError{fmt.Sprintf(format, args...)}) }
 
-func unsupported(what string) { panic(fmt.Errorf("%w: %s", ErrUnsupported, what)) }
-
 func catch(err *error) {
 	switch e := recover().(type) {
 	case nil:

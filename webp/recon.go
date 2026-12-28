@@ -2,7 +2,7 @@ package webp
 
 import "encoding/binary"
 
-// Macroblocks are reconstructed in a buffer with room for their neighbours:
+// Macroblocks are reconstructed in a buffer with room for their neighbors:
 // the row above starts at 0 and pixel (x, y) is at origin + y*bps + x.
 const (
 	bps    = 32
@@ -76,7 +76,7 @@ func (d *vp8Decoder) reconLuma(mby int, row *vp8Row) {
 }
 
 // reconChroma keeps U in the left and V in the right half of the workspace,
-// at columns 0 and 16 so that each has its own left neighbours.
+// at columns 0 and 16 so that each has its own left neighbors.
 func (d *vp8Decoder) reconChroma(mby int, row *vp8Row) {
 	var b workspace
 	var left [2][9]uint8 // the corner and 8 pixels

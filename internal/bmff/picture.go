@@ -17,16 +17,16 @@ var errGrid = errors.New("bmff: invalid grid")
 
 const maxPixels = 1 << 28
 
-// Colour is the colour information that a file gives outside the coded data.
-type Colour struct {
+// Color is the color information that a file gives outside the coded data.
+type Color struct {
 	Set                         bool
 	Primaries, Transfer, Matrix int
 	FullRange                   bool
 	ICC                         []byte
 }
 
-// Colour returns the colour properties of an item.
-func (it *Item) Colour() (c Colour) {
+// Color returns the color properties of an item.
+func (it *Item) Color() (c Color) {
 	for _, p := range it.Props {
 		if p.Type != "colr" || len(p.Data) < 4 {
 			continue
@@ -49,7 +49,7 @@ func (it *Item) Colour() (c Colour) {
 	return c
 }
 
-// Decode decodes an item with everything that applies to it: tiles, colour
+// Decode decodes an item with everything that applies to it: tiles, color
 // description, cropping, rotation and mirroring.
 func (f *File) Decode(it *Item, dec Decoder, workers int) (*yuv.Frame, error) {
 	return f.derive(it, dec, workers, 0)
@@ -72,7 +72,7 @@ func (f *File) derive(it *Item, dec Decoder, workers, depth int) (m *yuv.Frame, 
 	if err != nil {
 		return nil, err
 	}
-	if c := it.Colour(); c.Set {
+	if c := it.Color(); c.Set {
 		m.Primaries, m.Transfer, m.Matrix, m.FullRange = c.Primaries, c.Transfer, c.Matrix, c.FullRange
 	}
 	for _, p := range it.Props {
@@ -135,7 +135,7 @@ func (it *Item) OrientedSize() (w, h int, ok bool) {
 	return
 }
 
-// cleanAperture works out a crop given as fractions around the centre.
+// cleanAperture works out a crop given as fractions around the center.
 func cleanAperture(b []byte, fw, fh int) (x, y, w, h int, ok bool) {
 	if len(b) < 32 {
 		return

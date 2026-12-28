@@ -41,7 +41,7 @@ func subGreen(v uint32) uint32 {
 	return subPixels(v, g<<16|g)
 }
 
-// findPalette returns the colours of an image that has at most 256, sorted.
+// findPalette returns the colors of an image that has at most 256, sorted.
 func findPalette(p []uint32) []uint32 {
 	const size = 1024
 	var key [size]uint32
@@ -144,7 +144,7 @@ func (e *llEncoder) preferSpatial(p []uint32, w, h int) bool {
 		a += entropy(direct[c][:])
 		b += entropy(spatial[c][:])
 	}
-	// Repeated colours make copies and the colour cache work, but only
+	// Repeated colors make copies and the color cache work, but only
 	// without prediction.
 	seen := n * step * 8 / (w * h)
 	if seen < 1 {
@@ -154,7 +154,7 @@ func (e *llEncoder) preferSpatial(p []uint32, w, h int) bool {
 }
 
 // residuals stores the differences between n pixels and their prediction in
-// dst. cur starts at the left neighbour of the first pixel and up at its top
+// dst. cur starts at the left neighbor of the first pixel and up at its top
 // left one.
 func residuals(dst []uint32, mode int, cur, up []uint32) {
 	n := len(dst)
@@ -308,7 +308,7 @@ func (e *llEncoder) predict(p []uint32, w, h int) []uint32 {
 				best := math.MaxInt
 				for _, m := range list {
 					cost := 0
-					// A tile that agrees with its neighbours costs less.
+					// A tile that agrees with its neighbors costs less.
 					if tx > 0 && int(modes[k-1]) != m {
 						cost += 32
 					}

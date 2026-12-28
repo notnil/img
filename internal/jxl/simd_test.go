@@ -111,7 +111,7 @@ func TestKernels(t *testing.T) {
 			qa != qb || !slices.Equal(co, cb) {
 			bad["quantize"]++
 		}
-		row := edgeRow{n: 1 + rng.IntN(maxNeighbours), cross: rng.IntN(2) == 0, mul: [8]float32(floats(8, 1))}
+		row := edgeRow{n: 1 + rng.IntN(maxNeighbors), cross: rng.IntN(2) == 0, mul: [8]float32(floats(8, 1))}
 		planes := func() (p [3][]float32) {
 			for i := range p {
 				p[i] = floats(40, 1)

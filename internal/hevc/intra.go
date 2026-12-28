@@ -32,7 +32,7 @@ func (w *worker) gather(dst []uint16, stride, x, y, n, c, depth int) {
 	default:
 		corner = w.upLeft
 	}
-	// Whether the diagonal neighbours exist holds for runs of 4x4 blocks.
+	// Whether the diagonal neighbors exist holds for runs of 4x4 blocks.
 	right, below := 0, 0
 	if up {
 		for right < n {
@@ -101,7 +101,7 @@ func spread(p []uint16, v uint16) {
 
 func distance(a, b int) int { return max(a-b, b-a) }
 
-// smoothed reports whether a prediction uses filtered neighbours.
+// smoothed reports whether a prediction uses filtered neighbors.
 func smoothed(mode, lg int) bool {
 	if mode == modeDC || lg == 2 {
 		return false
@@ -110,7 +110,7 @@ func smoothed(mode, lg int) bool {
 	return min(distance(mode, modeVer), distance(mode, modeHor)) > limit
 }
 
-// smooth filters the neighbours of a block into top2 and left2.
+// smooth filters the neighbors of a block into top2 and left2.
 func (e *edges) smooth(n int, strong bool, depth int) {
 	t, l := &e.top, &e.left
 	c := int(t[0])
@@ -144,7 +144,7 @@ func smoothLine(dst, src []uint16) {
 	dst[n] = src[n]
 }
 
-// predict fills the block at (x, y) of component c from its neighbours.
+// predict fills the block at (x, y) of component c from its neighbors.
 func (w *worker) predict(dst []uint16, stride, x, y, lg, c, mode, depth int) {
 	n := 1 << lg
 	w.gather(dst, stride, x, y, n, c, depth)

@@ -16,7 +16,7 @@ type cdefBlock = [12 * cdefStride]uint16
 const cdefOrigin = 2*cdefStride + 2
 
 // Offsets of the two taps in each direction, starting two before zero so that
-// neighbours of any direction can be read without wrapping.
+// neighbors of any direction can be read without wrapping.
 var cdefOffsets [12][2]int
 
 func init() {

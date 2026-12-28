@@ -25,7 +25,6 @@ const (
 type decoder struct {
 	header
 	pal     color.Palette
-	trns    []byte
 	hasTRNS bool
 	tr      [3]uint16
 	idat    []byte

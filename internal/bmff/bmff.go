@@ -414,7 +414,7 @@ func (f *File) Data(it *Item) ([]byte, error) {
 }
 
 // Alpha returns the item that holds the transparency of it, and whether the
-// colours are already multiplied by it.
+// colors are already multiplied by it.
 func (f *File) Alpha(it *Item) (alpha *Item, premultiplied bool) {
 	for _, a := range f.Items {
 		if (alpha == nil || a.ID < alpha.ID) && isAlpha(a) {

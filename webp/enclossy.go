@@ -14,7 +14,7 @@ import (
 	"github.com/notnil/img/internal/pix"
 )
 
-// vp8Encoder codes one key frame. Macroblocks are analysed and quantized in a
+// vp8Encoder codes one key frame. Macroblocks are analyzed and quantized in a
 // wavefront: a row trails the one above it by two macroblocks.
 type vp8Encoder struct {
 	w, h, mbw, mbh int
@@ -399,7 +399,7 @@ func (e *vp8Encoder) encode() ([]byte, error) {
 	return out, nil
 }
 
-// analyse picks modes and levels for all macroblocks.
+// analyze picks modes and levels for all macroblocks.
 func (e *vp8Encoder) analyse() {
 	e.yTop, e.cTop = make([]uint8, 16*e.mbw+4), make([]uint8, 16*e.mbw)
 	for i := range e.yTop {
@@ -449,7 +449,6 @@ type mbCoder struct {
 	b     workspace       // the reconstruction
 	alt   workspace
 	cb    workspace
-	cAlt  workspace
 	coefs [mbCoeffs]int16
 	ltmp  [mbCoeffs]int16
 }

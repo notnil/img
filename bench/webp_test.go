@@ -12,7 +12,7 @@ import (
 )
 
 // TestWebPPlanes compares planes with x/image/webp, which avoids differences
-// in colour conversion and chroma upsampling between decoders.
+// in color conversion and chroma upsampling between decoders.
 func TestWebPPlanes(t *testing.T) {
 	var files []string
 	for _, g := range []string{os.Getenv("IMG_CORPUS") + "/webp-conformance/valid/*.webp", os.Getenv("BENCH_REF") + "/webp/*"} {

@@ -306,7 +306,7 @@ func DecodeAll(r io.Reader) ([]image.Image, error) {
 	return out, nil
 }
 
-// DecodeConfig returns the colour model and dimensions of the first image of a
+// DecodeConfig returns the color model and dimensions of the first image of a
 // TIFF file.
 func DecodeConfig(r io.Reader) (image.Config, error) {
 	data, release, err := input.ReadAll(r)

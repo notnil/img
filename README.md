@@ -156,10 +156,10 @@ go test -fuzz FuzzDecode ./webp
 cd bench && go run ./verify -format webp FILES  # needs pillow, imagecodecs and pillow_heif
 ```
 
-## Licence
+## License
 
 Apache 2.0. Some tables and code come from other projects; see
 [THIRD_PARTY](THIRD_PARTY).
 
-HEIC and HEVC are covered by patents that may need a licence in your country.
+HEIC and HEVC are covered by patents that may need a license in your country.
 This library grants none.

@@ -24,7 +24,7 @@ var sigCtx4 = func() (t [3][16]uint8) {
 var noOffsets [16]uint8
 
 // sigCtxAt are the significance contexts by scan type, flags of the
-// neighbouring groups and position in scan order.
+// neighboring groups and position in scan order.
 var sigCtxAt = func() (t [3][4][16]uint8) {
 	for scan := range t {
 		for flags := range 4 {
@@ -363,8 +363,6 @@ var scanIndex = func() (t [3][4][64]uint8) {
 	}
 	return t
 }()
-
-func log2(n int) int { return bits.Len(uint(n)) - 1 }
 
 // reconstruct predicts a transform block and adds its residual. scale tells
 // how much of the luma residual to add to a chroma block, in eighths.

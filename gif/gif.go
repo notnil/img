@@ -1,7 +1,7 @@
 // Package gif implements a GIF encoder and decoder.
 //
 // The encoder derives a palette from the image instead of using a fixed one,
-// and keeps images with at most 256 colours intact.
+// and keeps images with at most 256 colors intact.
 package gif
 
 import (
@@ -46,9 +46,9 @@ type GIF struct {
 	// Disposal holds the disposal methods, one per frame. When encoding, nil
 	// leaves them unspecified.
 	Disposal []byte
-	// Config holds the global colour table, if any, and the canvas size.
+	// Config holds the global color table, if any, and the canvas size.
 	Config image.Config
-	// BackgroundIndex is the background colour's index in the global table.
+	// BackgroundIndex is the background color's index in the global table.
 	BackgroundIndex byte
 }
 
@@ -180,7 +180,7 @@ func (p *parser) frames(limit int) ([]frame, error) {
 				f.pal = p.global
 			}
 			if len(f.pal) == 0 {
-				return out, FormatError("no colour table")
+				return out, FormatError("no color table")
 			}
 			if gce != nil {
 				f.delay = int(gce[1]) | int(gce[2])<<8
@@ -257,7 +257,7 @@ func (f *frame) decode() (*image.Paletted, error) {
 	if 1<<f.litWidth > len(f.pal) {
 		for _, v := range pix {
 			if int(v) >= len(f.pal) {
-				return nil, FormatError("pixel outside the colour table")
+				return nil, FormatError("pixel outside the color table")
 			}
 		}
 	}
@@ -354,7 +354,7 @@ func DecodeAll(r io.Reader) (*GIF, error) {
 	return g, nil
 }
 
-// DecodeConfig returns the global colour table and dimensions of a GIF file.
+// DecodeConfig returns the global color table and dimensions of a GIF file.
 func DecodeConfig(r io.Reader) (image.Config, error) {
 	// The header and the largest table.
 	b, err := io.ReadAll(io.LimitReader(r, 13+768))
@@ -595,7 +595,7 @@ func encodeAll(w io.Writer, g *GIF, workers int) error {
 }
 
 // tableBits returns the smallest number of bits, from 1, that indexes n
-// colours.
+// colors.
 func tableBits(n int) int {
 	b := 1
 	for 1<<b < n {
@@ -604,7 +604,7 @@ func tableBits(n int) int {
 	return b
 }
 
-// table returns a colour table padded to a power of two.
+// table returns a color table padded to a power of two.
 func table(p color.Palette) []byte {
 	t := make([]byte, 3<<tableBits(len(p)))
 	for i, c := range p {

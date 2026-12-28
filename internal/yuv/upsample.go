@@ -7,7 +7,7 @@ import (
 	"github.com/notnil/img/internal/par"
 )
 
-// Chroma is interpolated with weights of 3 and 1 between the centres of the
+// Chroma is interpolated with weights of 3 and 1 between the centers of the
 // samples, first over the rows and then over the columns. These are the
 // weights of libjpeg, libwebp and libheif.
 

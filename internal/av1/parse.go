@@ -27,7 +27,7 @@ type block struct {
 	pal              [2]uint8 // palette sizes of luma and chroma
 	edges            uint8
 	tx, uvtx         uint8
-	smoothY, smoothC bool // a neighbour uses a smooth mode
+	smoothY, smoothC bool // a neighbor uses a smooth mode
 	skip, inter      bool
 	chroma           bool
 	mv               mv
@@ -51,7 +51,7 @@ func (o *output) reset() {
 	o.err = nil
 }
 
-// edgeState is what blocks remember of a neighbour, one entry for each four
+// edgeState is what blocks remember of a neighbor, one entry for each four
 // samples along the edge.
 type edgeState struct {
 	mode, uvMode []uint8
@@ -680,7 +680,7 @@ func (d *decoder) markEdges(b *block, w4, h4 int) {
 	}
 }
 
-// palette reads the colours of plane p, and of V as well for chroma.
+// palette reads the colors of plane p, and of V as well for chroma.
 func (t *tile) palette(b *block, p, sz, ax, ly int) {
 	s := &t.sym
 	n := s.symbol(t.cdf.m.palSz[p][sz][:], 6) + 2
@@ -770,7 +770,7 @@ func (t *tile) palette(b *block, p, sz, ax, ly int) {
 	}
 }
 
-// paletteIndex reads the colour map of a bw by bh block, of which w by h lies
+// paletteIndex reads the color map of a bw by bh block, of which w by h lies
 // inside the picture, along diagonals.
 func (t *tile) paletteIndex(p, n, bw, bh, w, h int) {
 	s := &t.sym

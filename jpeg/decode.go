@@ -398,7 +398,7 @@ func (d *decoder) expand(c *component) {
 
 func (d *decoder) cmyk(m *image.YCbCr) (image.Image, error) {
 	if !d.adobe {
-		return nil, UnsupportedError("unknown colour model: 4-component JPEG without Adobe APP14 metadata")
+		return nil, UnsupportedError("unknown color model: 4-component JPEG without Adobe APP14 metadata")
 	}
 	out := image.NewCMYK(m.Rect)
 	k := &d.comp[3]

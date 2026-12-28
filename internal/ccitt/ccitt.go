@@ -158,7 +158,7 @@ func Decode(dst []byte, stride, width int, src []byte, mode Mode) (int, error) {
 	t := loadTables()
 	r := &reader{src: src}
 	height := len(dst) / stride
-	// Rows are lists of the positions where the colour changes, starting from
+	// Rows are lists of the positions where the color changes, starting from
 	// white, followed by sentinels at the right edge.
 	ref := make([]int, 0, 64)
 	cur := make([]int, 0, 64)
@@ -225,7 +225,7 @@ func (r *reader) row2D(cur, ref []int, width int, t *codeTables) ([]int, error) 
 	a0, c, b := 0, 0, 0
 	first := true
 	for a0 < width {
-		// b1 is the first change right of a0 with the colour opposite to c.
+		// b1 is the first change right of a0 with the color opposite to c.
 		for b > 1 && ref[b-1] > a0 {
 			b -= 2
 		}
@@ -399,7 +399,7 @@ func EncodeGroup4(dst, src []byte, stride, width int) []byte {
 		first := true
 		for a0 < width {
 			a1 := next(row, a0, width, c)
-			// b1: skip pixels in ref of a colour that is not c, then those of c.
+			// b1: skip pixels in ref of a color that is not c, then those of c.
 			b1 := a0
 			if !first && bit(ref, a0) != c {
 				b1 = next(ref, a0, width, c^1)

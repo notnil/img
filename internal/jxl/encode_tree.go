@@ -47,7 +47,6 @@ func fixedTree(channels int, prop int32, pred uint8, limits []int32) *tree {
 }
 
 var gradientLimits = []int32{-500, -392, -255, -191, -127, -95, -63, -47, -31, -23, -15, -11, -7, -4, -3, -1, 0, 1, 3, 5, 7, 11, 15, 23, 31, 47, 63, 95, 127, 191, 255, 392, 500}
-var weightedLimits = []int32{-500, -392, -255, -191, -127, -95, -63, -47, -31, -23, -15, -11, -7, -4, -3, -1, 0, 1, 3, 5, 7, 11, 15, 23, 31, 47, 63, 95, 127, 191, 255, 392, 500}
 
 // sampleSet has some pixels to learn from: buckets of their properties and
 // the cost of each predictor.
@@ -128,8 +127,8 @@ func gather(all []stream, cfg *learnConfig, workers int) *sampleSet {
 	par.Each(len(all), workers, func(i int) {
 		p := &parts[i]
 		p.props, p.symbol, p.raw = make([][]int32, len(cfg.props)), make([][]uint8, len(cfg.preds)), make([][]uint8, len(cfg.preds))
-		n := neighbourPool.Get().(*neighbours)
-		defer neighbourPool.Put(n)
+		n := neighborPool.Get().(*neighbors)
+		defer neighborPool.Put(n)
 		// Room for the expected number of samples, and some more.
 		room := 1024
 		for _, c := range all[i].channels {

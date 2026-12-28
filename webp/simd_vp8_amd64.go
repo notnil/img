@@ -8,10 +8,7 @@ import (
 	"unsafe"
 )
 
-type (
-	i16 = archsimd.Int16x16
-	u8  = archsimd.Uint8x32
-)
+type i16 = archsimd.Int16x16
 
 func bytesAt(p []uint8, o int) *[16]uint8 { return (*[16]uint8)(p[o:]) }
 

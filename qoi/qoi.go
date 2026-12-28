@@ -42,12 +42,12 @@ func parseHeader(b []byte) (w, h int, err error) {
 		return 0, 0, FormatError("bad dimensions")
 	}
 	if b[12] != 3 && b[12] != 4 || b[13] > 1 {
-		return 0, 0, FormatError("bad channel or colour space field")
+		return 0, 0, FormatError("bad channel or color space field")
 	}
 	return int(uw), int(uh), nil
 }
 
-// DecodeConfig returns the colour model and dimensions of a QOI image.
+// DecodeConfig returns the color model and dimensions of a QOI image.
 func DecodeConfig(r io.Reader) (image.Config, error) {
 	var b [headerSize]byte
 	if _, err := io.ReadFull(r, b[:]); err != nil {
@@ -158,7 +158,7 @@ func DecodeBytes(data []byte) (image.Image, error) {
 	return m, nil
 }
 
-// add sums the colour channels bytewise.
+// add sums the color channels bytewise.
 func add(a, b uint32) uint32 {
 	return (a&0x7f7f7f7f + b&0x7f7f7f7f) ^ (a^b)&0x80808080
 }

@@ -1,6 +1,7 @@
 package av1
 
 import (
+	"math/bits"
 	"math/rand/v2"
 	"testing"
 )
@@ -79,5 +80,18 @@ func TestSymbolCoder(t *testing.T) {
 		var d symDecoder
 		d.init(e.finish(), false)
 		run(n, nil, &d)
+	}
+}
+
+// uniform writes one of n values that are equally likely. The encoder itself
+// has no use for it.
+func (e *symEncoder) uniform(v, n int) {
+	l := bits.Len(uint(n))
+	m := 1<<l - n
+	if v < m {
+		e.bits(v, l-1)
+	} else {
+		e.bits((v+m)>>1, l-1)
+		e.bits((v+m)&1, 1)
 	}
 }

@@ -141,6 +141,9 @@ func parse(b []byte) (h header, err error) {
 		if h.bpp != 16 && h.bpp != 32 {
 			return h, UnsupportedError("compression for this bit depth")
 		}
+		if size < 40 {
+			return h, FormatError("bad header size")
+		}
 		n := 3
 		if h.comp == biAlphaBits || size >= 56 {
 			n = 4
@@ -287,6 +290,12 @@ func DecodeBytes(data []byte) (image.Image, error) {
 		rows(func(y int) { pix.Expand(out[4*y*h.w:][:4*h.w], row(y), true) })
 	case h.bpp == 32 && h.mask == [4]uint32{0xff0000, 0xff00, 0xff, 0xff000000}:
 		rows(func(y int) { pix.SwapRB(out[4*y*h.w:][:4*h.w], row(y)) })
+	case h.bpp == 32 && h.mask == [4]uint32{0xff0000, 0xff00, 0xff, 0}:
+		rows(func(y int) {
+			dst := out[4*y*h.w:][:4*h.w]
+			pix.SwapRB(dst, row(y))
+			pix.SetOpaque(dst)
+		})
 	default:
 		var f [4]field
 		for i := range f {

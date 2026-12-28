@@ -116,6 +116,16 @@ func swapScalar(dst, src []byte) {
 	}
 }
 
+// SetOpaque makes every pixel opaque.
+func SetOpaque(p []byte) {
+	for ; len(p) >= 8; p = p[8:] {
+		binary.LittleEndian.PutUint64(p, binary.LittleEndian.Uint64(p)|0xff000000ff000000)
+	}
+	if len(p) >= 4 {
+		p[3] = 0xff
+	}
+}
+
 // Words returns p, whose length must be a multiple of 4, as 32-bit words in
 // native byte order. p must be aligned, as freshly made slices are.
 func Words(p []byte) []uint32 {

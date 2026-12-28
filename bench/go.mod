@@ -14,6 +14,7 @@ require (
 require (
 	github.com/deepteams/webp v1.2.9 // indirect
 	github.com/gen2brain/gav1d v0.4.1 // indirect
+	github.com/gen2brain/jxl v0.2.3 // indirect
 	github.com/gen2brain/vpx v0.4.1 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
 )

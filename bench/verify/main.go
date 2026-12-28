@@ -21,6 +21,7 @@ import (
 	"github.com/notnil/img/bmp"
 	"github.com/notnil/img/gif"
 	"github.com/notnil/img/jpeg"
+	"github.com/notnil/img/jxl"
 	"github.com/notnil/img/png"
 	"github.com/notnil/img/qoi"
 	"github.com/notnil/img/tiff"
@@ -30,6 +31,7 @@ import (
 var decoders = map[string]func([]byte) (image.Image, error){
 	"png": png.DecodeBytes, "jpeg": jpeg.DecodeBytes, "qoi": qoi.DecodeBytes, "bmp": bmp.DecodeBytes, "webp": webp.DecodeBytes, "gif": gif.DecodeBytes, "tiff": tiff.DecodeBytes,
 	"avif": avif.DecodeBytes,
+	"jxl":  jxl.DecodeBytes,
 }
 
 func main() {

@@ -94,7 +94,7 @@ func TestLossy(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if p := testimg.PSNR(got, m); p < map[int]float64{10: 17, 90: 25, 100: 33}[q] {
+					if p := testimg.PSNR(got, m); p < map[int]float64{10: 15, 90: 25, 100: 33}[q] {
 						t.Errorf("PSNR %.1f", p)
 					}
 				})

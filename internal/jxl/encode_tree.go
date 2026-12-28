@@ -76,7 +76,7 @@ type learnConfig struct {
 var learnConfigs = [...]learnConfig{
 	{samples: 1 << 18, buckets: 32, threshold: 90, preds: []uint8{predWeighted, predGradient},
 		props: []int32{0, propWeighted, propGradient, 10, 11, 12, 13, 14, 4, 5, 6, 7}},
-	{samples: 1 << 19, buckets: 64, threshold: 70, preds: []uint8{predWeighted, predGradient, predW, predN, predSelect, predAvgWN, predAvgAll, predZero},
+	{samples: 1 << 19, buckets: 64, threshold: 110, preds: []uint8{predWeighted, predGradient, predW, predN, predSelect, predAvgWN, predAvgAll, predZero},
 		props: []int32{0, propWeighted, propGradient, 10, 11, 12, 13, 14, 2, 3, 4, 5, 6, 7, 8, 16, 17, 18, 19}},
 }
 

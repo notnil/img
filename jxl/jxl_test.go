@@ -6,9 +6,16 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/notnil/img/internal/testimg"
 )
 
 func FuzzDecode(f *testing.F) {
+	for _, m := range testimg.All(19, 17) {
+		for _, o := range []*Options{{Lossless: true}, {Quality: 60}} {
+			f.Add(encode(f, m, o))
+		}
+	}
 	files, _ := filepath.Glob(os.Getenv("IMG_CORPUS") + "/jxl/*/*.jxl")
 	for _, p := range files {
 		if s, err := os.Stat(p); err == nil && s.Size() < 4000 {

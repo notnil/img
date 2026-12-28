@@ -3,8 +3,14 @@ package av1
 import "math/bits"
 
 // Coefficients travel from the parser to reconstruction as one word each: the
-// position in the transform (column by column) above the dequantized value.
-func packCoef(pos int, v int32) uint64 { return uint64(pos)<<32 | uint64(uint32(v)) }
+// position in the transform (column by column) above the dequantized value, which
+// has up to 20 bits with its sign.
+type coef uint32
+
+func packCoef(pos int, v int32) coef { return coef(pos)<<20 | coef(v)&(1<<20-1) }
+
+func (c coef) pos() int     { return int(c >> 20) }
+func (c coef) value() int32 { return int32(c<<12) >> 12 }
 
 // txBlock is one coded transform block.
 type txBlock struct {

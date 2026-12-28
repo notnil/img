@@ -67,9 +67,11 @@ func (d *decoder) deblock(p, y0, y1 int, vertical bool) {
 		return lv
 	}
 	if vertical {
-		// Four rows at a time, joining equal edges above each other.
-		for ; y0 < y1; y0 += 4 {
-			ye := min(y0+4, y1)
+		// A stack of rows at a time, joining equal edges above each other. It is
+		// tall so that what one edge stores is in the cache when the next one,
+		// which may overlap it, loads.
+		for ; y0 < y1; y0 += 16 {
+			ye := min(y0+16, y1)
 			for x := 1; x < right; x++ {
 				for y := y0; y < ye; {
 					o := y*w + x

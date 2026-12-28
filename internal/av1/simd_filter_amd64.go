@@ -183,7 +183,7 @@ func filterCols(pix []uint16, o, st, n, taps int, l *limits) {
 		return
 	}
 	var v [14]i16
-	var t [16]i16
+	t := (*[8]i16)(v[3:])
 	reach := reachOf(taps)
 	for n >= 8 {
 		m := 8
@@ -193,18 +193,16 @@ func filterCols(pix []uint16, o, st, n, taps int, l *limits) {
 		if reach <= 4 {
 			// Rows of eight samples, lines i and i+8 together.
 			for i := range 8 {
-				a := archsimd.LoadUint16x8Array((*[8]uint16)(pix[o+i*st-4:])).BitsToInt16()
-				b := a
-				if m == 16 {
-					b = archsimd.LoadUint16x8Array((*[8]uint16)(pix[o+(i+8)*st-4:])).BitsToInt16()
-				}
-				t[i] = i16{}.SetLo(a).SetHi(b)
+				// If there are only eight lines they are loaded twice. A choice
+				// between vectors of 128 bits would have the compiler move them
+				// in a way that stalls.
+				a := (*[8]uint16)(pix[o+i*st-4:])
+				b := (*[8]uint16)(pix[o+(i+m-8)*st-4:])
+				t[i] = i16{}.SetLo(archsimd.LoadUint16x8Array(a).BitsToInt16()).SetHi(archsimd.LoadUint16x8Array(b).BitsToInt16())
 			}
-			flipLanes8((*[8]i16)(t[:]))
-			copy(v[3:11], t[:8])
+			flipLanes8(t)
 			edgeLanes(&v, taps, l)
-			copy(t[:8], v[3:11])
-			flipLanes8((*[8]i16)(t[:]))
+			flipLanes8(t)
 			for i := range 8 {
 				t[i].GetLo().ToBits().StoreArray((*[8]uint16)(pix[o+i*st-4:]))
 				if m == 16 {

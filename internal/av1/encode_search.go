@@ -62,7 +62,7 @@ type search struct {
 	cand   []candidate
 	trials [4]trial
 	saved  [nBlLevels]snapshot
-	coefs  []uint64
+	coefs  []coef
 
 	// The best rank of the last block, for each sample and in steps of the
 	// quantizer, and the value from which it is not worth pricing.

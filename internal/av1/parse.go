@@ -38,7 +38,7 @@ type block struct {
 type output struct {
 	blocks []block
 	tx     []txBlock
-	coef   []uint64
+	coef   []coef
 	colors []uint16
 	index  []uint8
 	sbEnd  []int32 // blocks parsed at the end of each superblock

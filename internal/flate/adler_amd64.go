@@ -35,7 +35,7 @@ func adlerBlocks(a, b uint32, p []byte) (uint32, uint32) {
 		vaSum.StoreArray(&s)
 		bs := (s[0] + s[1] + s[2] + s[3]) * 32
 		vb.StoreArray(&t)
-		for _, v := range t {
+		for _, v := range &t {
 			bs += uint64(uint32(v))
 		}
 		b = uint32((uint64(b) + bs) % adlerMod)

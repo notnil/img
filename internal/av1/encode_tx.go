@@ -206,7 +206,7 @@ func (w *quantScratch) quantize(co []float32, q *quantizer, c *costs, tx, ch, sk
 }
 
 // unquantize turns levels into the form addTransform takes.
-func (q *quantizer) unquantize(out []uint64, levels []int32, tx, depth int) []uint64 {
+func (q *quantizer) unquantize(out []coef, levels []int32, tx, depth int) []coef {
 	scan := scans[tx]
 	shift := max(0, int(txDims[tx].ctx)-2)
 	limit := int32(128)<<depth - 1

@@ -44,7 +44,7 @@ type txScratch struct {
 
 // addTransform dequantized coefficients through the inverse transform and
 // adds the result to the prediction.
-func addTransform(dst []uint16, st int, coefs []uint64, tx, typ, depth int, s *txScratch) {
+func addTransform(dst []uint16, st int, coefs []coef, tx, typ, depth int, s *txScratch) {
 	d := &txDims[tx]
 	w, h := int(d.w)*4, int(d.h)*4
 	maxv := int32(1)<<depth - 1
@@ -57,8 +57,8 @@ func addTransform(dst []uint16, st int, coefs []uint64, tx, typ, depth int, s *t
 	round := int32(1) << shift >> 1
 	rect2 := lw-lh == 1 || lh-lw == 1
 
-	if typ == dctDct && len(coefs) == 1 && coefs[0]>>32 == 0 {
-		v := int32(uint32(coefs[0]))
+	if typ == dctDct && len(coefs) == 1 && coefs[0].pos() == 0 {
+		v := coefs[0].value()
 		if rect2 {
 			v = (v*2896 + 2048) >> 12
 		}
@@ -74,7 +74,7 @@ func addTransform(dst []uint16, st int, coefs []uint64, tx, typ, depth int, s *t
 	mask := 1<<sh - 1
 	maxX, maxY := 0, 0
 	for _, c := range coefs {
-		pos := int(c >> 32)
+		pos := c.pos()
 		maxX, maxY = max(maxX, pos>>sh), max(maxY, pos&mask)
 	}
 	nx := min(w, 32)
@@ -88,7 +88,7 @@ func addTransform(dst []uint16, st int, coefs []uint64, tx, typ, depth int, s *t
 		clear(s.rows[g][:nx])
 	}
 	for _, c := range coefs {
-		pos, v := int(c>>32), int32(uint32(c))
+		pos, v := c.pos(), c.value()
 		if rect2 {
 			v = (v*2896 + 2048) >> 12
 		}
@@ -222,11 +222,11 @@ func addFlatScalar(dst []uint16, st, w, h int, v, maxv int32) {
 }
 
 // addWalsh is the lossless transform.
-func addWalsh(dst []uint16, st int, coefs []uint64, maxv int32) {
+func addWalsh(dst []uint16, st int, coefs []coef, maxv int32) {
 	var c [16]int32 // row by row
 	for _, v := range coefs {
-		pos := v >> 32
-		c[pos>>2&3|pos&3<<2] = int32(uint32(v)) >> 2
+		pos := v.pos()
+		c[pos>>2&3|pos&3<<2] = v.value() >> 2
 	}
 	turn := func(o, s int) {
 		a, b, d, e := c[o], c[o+s], c[o+2*s], c[o+3*s]

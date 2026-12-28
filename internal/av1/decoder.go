@@ -27,12 +27,13 @@ type decoder struct {
 	pl     [3]Plane
 	cdefPl [3]Plane
 
-	cdefIdx []int8 // for each 64x64, nil without CDEF
-	coded   []bool // 8x8 blocks with residual
-	segMap  []uint8
-	refs    []refBlock
-	restore bool
-	lr      [3]lrPlane
+	cdefIdx   []int8 // for each 64x64, nil without CDEF
+	coded     []bool // 8x8 blocks with residual
+	deblocked bool   // by decodeTiles
+	segMap    []uint8
+	refs      []refBlock
+	restore   bool
+	lr        [3]lrPlane
 
 	lf      [2][]uint8 // transform edges of luma and chroma
 	lvl     [][4]uint8 // filter level of each 4x4 when they vary
@@ -331,13 +332,11 @@ func decodeFrame(s *seqHeader, h *frameHeader, tiles [][]byte, o Options) (*Fram
 		return nil, err
 	}
 
-	if deblock {
+	if deblock && !d.deblocked {
 		for _, vertical := range [2]bool{true, false} {
 			for p := range planes {
 				n := d.bh
-				if p > 0 {
-					n >>= d.sy
-				}
+				n >>= subOf(p, d.sy)
 				par.Rows(n, 8, d.workers, func(lo, hi int) { d.deblock(p, lo, hi, vertical) })
 			}
 		}
@@ -508,10 +507,53 @@ func (t *tile) runParallel(workers int) error {
 		row int
 		o   *output
 	}
+	// With a single tile, rows are deblocked as soon as nothing is predicted from
+	// them any more, while they are still in the cache.
+	filter := len(d.h.colStart) == 2 && len(d.h.rowStart) == 2 && d.lf[0] != nil
+	d.deblocked = filter
+	upright := make([]progress, rows)
+	for i := range upright {
+		upright[i].cond.L = &upright[i].mu
+	}
+	deblock := func(row int) {
+		y0 := t.y0 + row*step
+		y1 := min(y0+step, t.y1)
+		for p := range d.planes() {
+			sy := subOf(p, d.sy)
+			d.deblock(p, y0>>sy, y1>>sy, true)
+		}
+		upright[row].set(1)
+		if row > 0 {
+			upright[row-1].wait(1)
+		}
+		for p := range d.planes() {
+			sy := subOf(p, d.sy)
+			d.deblock(p, y0>>sy, y1>>sy, false)
+		}
+	}
 	work := make(chan job, rows)
-	free := make(chan *output, 2*workers+2)
-	for range cap(free) {
-		free <- outputs.Get().(*output)
+	// Rows on their way hold one of these. Those done last are used first, as
+	// their memory is large.
+	slots := make(chan struct{}, workers+2)
+	var mu sync.Mutex
+	var free []*output
+	most := 0 // coefficients in a row so far
+	take := func() *output {
+		slots <- struct{}{}
+		mu.Lock()
+		defer mu.Unlock()
+		if n := len(free); n > 0 {
+			o := free[n-1]
+			free = free[:n-1]
+			return o
+		}
+		return outputs.Get().(*output)
+	}
+	give := func(o *output) {
+		mu.Lock()
+		free = append(free, o)
+		mu.Unlock()
+		<-slots
 	}
 	var wg sync.WaitGroup
 	for range workers {
@@ -529,24 +571,33 @@ func (t *tile) runParallel(workers int) error {
 					}
 					done[j.row].set(col + 1)
 				}
-				free <- j.o
+				give(j.o)
+				if filter && j.row > 0 {
+					deblock(j.row - 1)
+				}
+				if filter && j.row == rows-1 {
+					deblock(j.row)
+				}
 			}
 		})
 	}
 	var err error
 	for i := range rows {
-		t.out = <-free
+		t.out = take()
 		t.out.reset()
+		if cap(t.out.coef) < most {
+			t.out.coef = make([]coef, 0, most+most/4)
+		}
 		t.parseRow(t.y0 + i*step)
 		if err = t.out.err; err != nil {
 			break
 		}
+		most = max(most, len(t.out.coef))
 		work <- job{i, t.out}
 	}
 	close(work)
 	wg.Wait()
-	close(free)
-	for o := range free {
+	for _, o := range free {
 		outputs.Put(o)
 	}
 	return err

@@ -138,8 +138,8 @@ func (e *edgeFilter) eight(out [][]float32, rows *[3][7][]float32, at int, sigma
 	// Rows from 3 left of the block, so that offsets are not negative.
 	var win [3][7]*[16]float32
 	for c := range win {
-		for i, r := range rows[c] {
-			if r != nil {
+		for i := range win[c] {
+			if r := rows[c][i]; r != nil {
 				win[c][i] = (*[16]float32)(r[at-4:])
 			}
 		}

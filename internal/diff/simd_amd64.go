@@ -41,7 +41,7 @@ func Residual(res *[8]fdct.Lanes, src []uint16, ss int, pred []uint16, sp, w, h 
 		}
 		var t [8]int32
 		sum.StoreArray(&t)
-		for _, v := range t {
+		for _, v := range &t {
 			total += int64(v)
 		}
 	}
@@ -109,7 +109,7 @@ func SATD(src []uint16, ss int, pred []uint16, sp, w, h int) int32 {
 	sum.StoreArray(&t)
 	archsimd.ClearAVXUpperBits()
 	n := int32(0)
-	for _, v := range t {
+	for _, v := range &t {
 		n += v
 	}
 	if w == 8 {
@@ -186,7 +186,7 @@ func SSE(a, b []uint16, sa, sb, w, h int) int64 {
 func addLanes(v i32) (total int64) {
 	var t [8]int32
 	v.StoreArray(&t)
-	for _, v := range t {
+	for _, v := range &t {
 		total += int64(uint32(v))
 	}
 	return

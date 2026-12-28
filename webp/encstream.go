@@ -19,9 +19,11 @@ func index(probs *tokenProbs, p *uint8) int {
 // depends on which blocks have levels, so that rows can be coded apart.
 func (e *vp8Encoder) contexts() [][][9]uint8 {
 	rows := make([][][9]uint8, e.mbh)
+	all := make([][9]uint8, e.mbh*e.mbw)
 	cur := make([][9]uint8, e.mbw)
 	for y := range rows {
-		rows[y] = append([][9]uint8(nil), cur...)
+		rows[y] = all[y*e.mbw:][:e.mbw]
+		copy(rows[y], cur)
 		for x := range e.mbw {
 			mb := &e.mbs[y*e.mbw+x]
 			t := &cur[x]
@@ -73,12 +75,12 @@ func (e *vp8Encoder) adapt() {
 			}
 			return b
 		}
+		c := new([16]int16)
+		put := func(c *[16]int16, plane, ctx, first, end int) { putBlock(c, plane, ctx, first, end, probs, fn) }
 		for y := e.mbh * k / parts; y < e.mbh*(k+1)/parts; y++ {
 			var left [9]uint8
 			for x := range e.mbw {
-				e.mbs[y*e.mbw+x].walk(&ctx[y][x], &left, func(c *[16]int16, plane, ctx, first, end int) {
-					putBlock(c, plane, ctx, first, end, probs, fn)
-				})
+				e.mbs[y*e.mbw+x].walk(&ctx[y][x], &left, c, put)
 			}
 		}
 	})
@@ -199,12 +201,12 @@ func (e *vp8Encoder) partitions() [][]byte {
 			}
 			return w.bit(b, fixed)
 		}
+		c := new([16]int16)
+		put := func(c *[16]int16, plane, ctx, first, end int) { putBlock(c, plane, ctx, first, end, &e.probs, bit) }
 		for y := k; y < e.mbh; y += len(parts) {
 			var left [9]uint8
 			for x := range e.mbw {
-				e.mbs[y*e.mbw+x].walk(&ctx[y][x], &left, func(c *[16]int16, plane, ctx, first, end int) {
-					putBlock(c, plane, ctx, first, end, &e.probs, bit)
-				})
+				e.mbs[y*e.mbw+x].walk(&ctx[y][x], &left, c, put)
 			}
 		}
 		parts[k] = w.finish()

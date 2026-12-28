@@ -1,6 +1,10 @@
 package webp
 
-import "math/bits"
+import (
+	"math/bits"
+
+	"github.com/notnil/img/internal/mem"
+)
 
 // boolWriter is the arithmetic encoder matching boolReader.
 type boolWriter struct {
@@ -11,8 +15,9 @@ type boolWriter struct {
 	buf   []byte
 }
 
+// newBoolWriter starts with room for size bytes, which the caller may recycle.
 func newBoolWriter(size int) *boolWriter {
-	return &boolWriter{rng: 254, nb: -8, buf: make([]byte, 0, size)}
+	return &boolWriter{rng: 254, nb: -8, buf: mem.Bytes.Get(size)[:0]}
 }
 
 func (w *boolWriter) bit(b bool, prob uint8) bool {

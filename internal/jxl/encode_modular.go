@@ -3,6 +3,7 @@ package jxl
 import (
 	"cmp"
 	"slices"
+	"sync"
 
 	"github.com/notnil/img/internal/par"
 )
@@ -70,6 +71,8 @@ type neighbours struct {
 	refs    []int32
 	samples []int32
 }
+
+var neighbourPool = sync.Pool{New: func() any { return new(neighbours) }}
 
 func (n *neighbours) start(w int) {
 	const rows = firstRefProp + propsPerRef + numPredictors
@@ -422,6 +425,7 @@ func encodeLossless(info *Info, cs []*channel, o *EncodeOptions) []byte {
 	h := &frameHeader{modular: true, groupShift: 1, w: info.Width, h: info.Height, up: 1, passes: 1}
 	h.layout()
 	var global stream
+	own := slices.Clone(cs)
 	t, cs := palette(cs, o.Workers)
 	if t != nil {
 		global.header.transforms = []transform{*t}
@@ -460,9 +464,13 @@ func encodeLossless(info *Info, cs []*channel, o *EncodeOptions) []byte {
 		for _, c := range all[i].channels {
 			n += c.w * c.h
 		}
-		var s neighbours
-		streams[i] = s.tokens(make([]token, 0, n), tr, all[i].channels, all[i].id)
+		s := neighbourPool.Get().(*neighbours)
+		streams[i] = s.tokens(tokenPool.Get(n)[:0], tr, all[i].channels, all[i].id)
+		neighbourPool.Put(s)
 	})
+	for _, c := range own {
+		c.release()
+	}
 	code := newCode(streams, len(tr.leaves), modularConfig, o.Workers)
 	code.write(w)
 	par.Each(len(all), o.Workers, func(i int) {
@@ -474,6 +482,7 @@ func encodeLossless(info *Info, cs []*channel, o *EncodeOptions) []byte {
 		if len(streams[i]) > 0 {
 			code.stream(w, streams[i])
 		}
+		tokenPool.Put(streams[i])
 	})
 	var out bitWriter
 	out.info(info)

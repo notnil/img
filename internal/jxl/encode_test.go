@@ -2,6 +2,7 @@ package jxl
 
 import (
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -28,7 +29,7 @@ func TestTokens(t *testing.T) {
 		}
 		var w bitWriter
 		w.bits(5, 3)
-		writeTokens(&w, ts, contexts)
+		writeTokens(&w, slices.Clone(ts), contexts)
 		w.align()
 		err := func() (err error) {
 			defer catch(&err)

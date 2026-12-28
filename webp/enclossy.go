@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sync/atomic"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/pix"
 )
@@ -42,6 +43,8 @@ type codedMB struct {
 	levels [mbCoeffs]int16 // in strip layout, luma DC separate
 	dc     [16]int16       // second level in coding order
 }
+
+var mbPool mem.Pool[codedMB]
 
 type quantizer struct {
 	step int32
@@ -213,9 +216,14 @@ func encodeLossy(w io.Writer, m image.Image, o *Options) error {
 	}
 	alpha := e.load(m)
 	data, err := e.encode()
+	mem.Bytes.Put(e.y)
+	mem.Bytes.Put(e.u)
+	mem.Bytes.Put(e.v)
+	mbPool.Put(e.mbs)
 	if err != nil {
 		return err
 	}
+	defer mem.Bytes.Put(data)
 	if alpha == nil {
 		return writeRIFF(w, chunk{"VP8 ", data})
 	}
@@ -223,15 +231,19 @@ func encodeLossy(w io.Writer, m image.Image, o *Options) error {
 	x[0] = flagAlpha
 	x[4], x[5], x[6] = byte(e.w-1), byte((e.w-1)>>8), byte((e.w-1)>>16)
 	x[7], x[8], x[9] = byte(e.h-1), byte((e.h-1)>>8), byte((e.h-1)>>16)
-	return writeRIFF(w, chunk{"VP8X", x}, chunk{"ALPH", encodeAlpha(alpha, e.w, e.h, o)}, chunk{"VP8 ", data})
+	mask := encodeAlpha(alpha, e.w, e.h, o)
+	defer mem.Bytes.Put(mask)
+	return writeRIFF(w, chunk{"VP8X", x}, chunk{"ALPH", mask}, chunk{"VP8 ", data})
 }
 
-// encodeAlpha codes the plane losslessly as the green channel of an image.
+// encodeAlpha codes the plane losslessly as the green channel of an image, and
+// releases it.
 func encodeAlpha(a []uint8, w, h int, o *Options) []byte {
-	argb := make([]uint32, len(a))
+	argb := mem.Uint32.Get(len(a))
 	for i, v := range a {
 		argb[i] = 0xFF000000 | uint32(v)<<8
 	}
+	mem.Bytes.Put(a)
 	e := llEncoder{effort: o.Effort, workers: o.Workers}
 	e.w.Put(1, 8) // compressed, not filtered
 	e.lossless(argb, w, h)
@@ -241,8 +253,8 @@ func encodeAlpha(a []uint8, w, h int, o *Options) []byte {
 // load fills the source planes and returns the alpha channel if it is needed.
 func (e *vp8Encoder) load(m image.Image) (alpha []uint8) {
 	ys, cs := 16*e.mbw, 8*e.mbw
-	e.y = make([]uint8, ys*16*e.mbh)
-	e.u, e.v = make([]uint8, cs*8*e.mbh), make([]uint8, cs*8*e.mbh)
+	e.y = mem.Bytes.Get(ys * 16 * e.mbh)
+	e.u, e.v = mem.Bytes.Get(cs*8*e.mbh), mem.Bytes.Get(cs*8*e.mbh)
 	cw, ch := (e.w+1)/2, (e.h+1)/2
 	if s, ok := m.(*image.YCbCr); ok && s.SubsampleRatio == image.YCbCrSubsampleRatio420 && s.Rect.Min.X&1 == 0 && s.Rect.Min.Y&1 == 0 {
 		var ly, lc [256]uint8
@@ -270,7 +282,7 @@ func (e *vp8Encoder) load(m image.Image) (alpha []uint8) {
 	} else {
 		p, stride, opaque := pix.NRGBA(m)
 		if !opaque {
-			alpha = make([]uint8, e.w*e.h)
+			alpha = mem.Bytes.Get(e.w * e.h)
 		}
 		par.Rows(ch, 16, e.workers, func(lo, hi int) {
 			for y := 2 * lo; y < min(2*hi, e.h); y++ {
@@ -338,7 +350,10 @@ func (e *vp8Encoder) encode() ([]byte, error) {
 	ac := float32(q.y1[1])
 	e.lambda = 0.055 * ac * ac
 	e.probs = defaultProbs
-	e.mbs = make([]codedMB, e.mbw*e.mbh)
+	if e.mbs == nil {
+		// Analysis writes all that is read later.
+		e.mbs = mbPool.Get(e.mbw * e.mbh)
+	}
 	passes := 1
 	if e.effort == 3 {
 		passes = 2
@@ -367,7 +382,7 @@ func (e *vp8Encoder) encode() ([]byte, error) {
 	if len(first) >= 1<<19 {
 		return nil, errors.New("webp: image too large")
 	}
-	out := make([]byte, 0, size)
+	out := mem.Bytes.Get(size)[:0]
 	tag := uint32(len(first))<<5 | 1<<4 // a key frame, shown
 	out = append(out, byte(tag), byte(tag>>8), byte(tag>>16), 0x9D, 0x01, 0x2A)
 	out = binary.LittleEndian.AppendUint16(out, uint16(e.w))
@@ -378,7 +393,9 @@ func (e *vp8Encoder) encode() ([]byte, error) {
 	}
 	for _, p := range parts {
 		out = append(out, p...)
+		mem.Bytes.Put(p)
 	}
+	mem.Bytes.Put(first)
 	return out, nil
 }
 
@@ -873,8 +890,7 @@ func forwardStripScalar(src []uint8, b *workspace, o int, out *[stripLen]int16) 
 }
 
 // walk visits the blocks of a macroblock in coding order with their contexts.
-func (mb *codedMB) walk(top, left *[9]uint8, fn func(c *[16]int16, plane, ctx, first, end int)) {
-	var c [16]int16
+func (mb *codedMB) walk(top, left *[9]uint8, c *[16]int16, fn func(c *[16]int16, plane, ctx, first, end int)) {
 	if mb.skip {
 		t, l := top[8], left[8]
 		*top, *left = [9]uint8{}, [9]uint8{}
@@ -892,7 +908,7 @@ func (mb *codedMB) walk(top, left *[9]uint8, fn func(c *[16]int16, plane, ctx, f
 				end = n + 1
 			}
 		}
-		fn(&c, plane, int(*t+*l), first, end)
+		fn(c, plane, int(*t+*l), first, end)
 		f := b2i(end > first)
 		*t, *l = f, f
 	}

@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/bits"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -24,6 +25,16 @@ func (w *bitWriter) bits(v uint64, n uint) {
 		w.buf = w.buf[:len(w.buf)-8+int(k)]
 		w.acc >>= k * 8 & 63
 		w.n &= 7
+	}
+}
+
+// reserve makes room for n more bytes.
+func (w *bitWriter) reserve(n int) {
+	if cap(w.buf)-len(w.buf) < n {
+		b := mem.Bytes.Get(len(w.buf) + n)[:len(w.buf)]
+		copy(b, w.buf)
+		mem.Bytes.Put(w.buf)
+		w.buf = b
 	}
 }
 
@@ -76,6 +87,9 @@ func unsigned(v int32) uint32 { return uint32(v<<1 ^ v>>31) }
 
 // A token is a number to write along with its context in the high half.
 type token uint64
+
+// tokenPool recycles the streams.
+var tokenPool mem.Pool[token]
 
 func newToken(context int, v uint32) token { return token(uint64(context)<<32 | uint64(v)) }
 
@@ -324,6 +338,8 @@ type encoderCode struct {
 
 var defaultConfig = uintConfig{16, 4, 2, 0}
 
+var histogramPool mem.Pool[histogram]
+
 // newCode makes a code that suits the given streams.
 func newCode(streams [][]token, contexts int, config uintConfig, workers int) *encoderCode {
 	hs := make([]histogram, contexts)
@@ -334,7 +350,7 @@ func newCode(streams [][]token, contexts int, config uintConfig, workers int) *e
 	if n := min(par.Workers(workers), len(streams)); n > 1 && total > 32*contexts {
 		parts := make([][]histogram, n)
 		par.Each(n, workers, func(i int) {
-			parts[i] = make([]histogram, contexts)
+			parts[i] = histogramPool.Zeroed(contexts)
 			count(parts[i], streams[i*len(streams)/n:(i+1)*len(streams)/n], &config)
 		})
 		for _, p := range parts {
@@ -343,6 +359,7 @@ func newCode(streams [][]token, contexts int, config uintConfig, workers int) *e
 					hs[i].add(&p[i])
 				}
 			}
+			histogramPool.Put(p)
 		}
 	} else {
 		count(hs, streams, &config)
@@ -674,11 +691,11 @@ func writeTokens(w *bitWriter, ts []token, contexts int) {
 	c.stream(w, ts)
 }
 
-// stream writes numbers with the code. The coder runs backward.
+// stream writes numbers with the code. The coder runs backward, and what it
+// makes takes the place of the tokens.
 func (c *encoderCode) stream(w *bitWriter, ts []token) {
 	state := uint32(ansEnd)
-	// Each entry holds up to 47 bits, with their number at the top.
-	chunks := make([]uint64, len(ts))
+	total := uint(64)
 	cfg := c.config
 	for i := len(ts) - 1; i >= 0; i-- {
 		t := ts[i]
@@ -692,13 +709,16 @@ func (c *encoderCode) stream(w *bitWriter, ts []token) {
 			state >>= 16
 			n += 16
 		}
-		chunks[i] = chunk | uint64(n)<<56
+		// Up to 47 bits, with their number at the top.
+		ts[i] = token(chunk | uint64(n)<<56)
+		total += uint(n)
 		hi, lo := bits.Mul64(uint64(state), k.inverse[s])
 		q := uint32(hi<<20 | lo>>44)
 		state = q<<probBits + uint32(k.places[(uint32(k.start[s])+state-q*f)&(probOne-1)])
 	}
+	w.reserve(int(total)/8 + 16)
 	w.bits(uint64(state), 32)
-	for _, v := range chunks {
-		w.bits(v&(1<<56-1), uint(v>>56))
+	for _, v := range ts {
+		w.bits(uint64(v)&(1<<56-1), uint(v>>56))
 	}
 }

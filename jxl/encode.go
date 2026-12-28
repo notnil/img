@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/notnil/img/internal/jxl"
+	"github.com/notnil/img/internal/mem"
 )
 
 // DefaultQuality is used when Options.Quality is zero.
@@ -59,8 +60,10 @@ func Encode(w io.Writer, m image.Image, o *Options) error {
 	if b := m.Bounds(); b.Empty() || b.Dx() > 1<<30 || b.Dy() > 1<<30 {
 		return errors.New("jxl: bad image size")
 	}
-	_, err := w.Write(jxl.Encode(m, jxl.EncodeOptions{
+	data := jxl.Encode(m, jxl.EncodeOptions{
 		Lossless: o.Lossless, Distance: distance(q), Effort: effort, Workers: o.Workers,
-	}))
+	})
+	_, err := w.Write(data)
+	mem.Bytes.Put(data)
 	return err
 }

@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 	"github.com/notnil/img/internal/pix"
 )
@@ -135,8 +136,14 @@ func (w *bitWriter) sections(parts []bitWriter) {
 		w.u32(uint32(len(parts[i].buf)), wide(10), from(14, 1024), from(22, 17408), from(30, 4211712))
 	}
 	w.align()
+	size := 0
+	for i := range parts {
+		size += len(parts[i].buf)
+	}
+	w.reserve(size)
 	for i := range parts {
 		w.buf = append(w.buf, parts[i].buf...)
+		mem.Bytes.Put(parts[i].buf)
 	}
 }
 
@@ -240,7 +247,8 @@ func load(m image.Image, workers int) (*Info, []*channel) {
 	return info, out
 }
 
-// Encode makes a codestream from an image of at least one pixel.
+// Encode makes a codestream from an image of at least one pixel. The caller may
+// recycle it.
 func Encode(m image.Image, o EncodeOptions) []byte {
 	info, channels := load(m, o.Workers)
 	if o.Lossless {

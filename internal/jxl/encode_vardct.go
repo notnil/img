@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/notnil/img/internal/fdct"
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -280,6 +281,9 @@ func encodeLossy(info *Info, cs []*channel, o *EncodeOptions) []byte {
 		s.e = nil
 		analysisPool.Put(s)
 	})
+	for c := range e.color {
+		e.color[c].release()
+	}
 	return e.write()
 }
 
@@ -297,10 +301,11 @@ func (e *lossyEncoder) eachBlock(g int, fn func(kind, x, y int)) {
 	}
 }
 
-// tokens turns the coefficients of a group into tokens.
+// tokens turns the coefficients of a group into tokens and releases them.
 func (e *lossyEncoder) tokens(g int, ctx *blockContexts, orders *[numOrders][3][]uint32) []token {
 	b := &e.groups[g]
-	out := make([]token, 0, len(b.coefs[0])/8+1024)
+	scratch := tokenScratch.Get().(*[]token)
+	out := (*scratch)[:0]
 	var nonzeros [3][32 * 32]uint8
 	at := 0
 	e.eachBlock(g, func(kind, x, y int) {
@@ -360,8 +365,19 @@ func (e *lossyEncoder) tokens(g int, ctx *blockContexts, orders *[numOrders][3][
 		}
 		at += size
 	})
-	return out
+	for c := range b.coefs {
+		mem.Int16.Put(b.coefs[c])
+		b.coefs[c] = nil
+	}
+	ts := tokenPool.Get(len(out))
+	copy(ts, out)
+	*scratch = out
+	tokenScratch.Put(scratch)
+	return ts
 }
+
+// tokenScratch is for streams whose length is not known yet.
+var tokenScratch = sync.Pool{New: func() any { return new([]token) }}
 
 // chooseOrders sorts coefficients by how often they are zero, where that
 // saves more than it takes to describe. It returns the tokens for that.
@@ -464,7 +480,7 @@ func (e *lossyEncoder) chooseOrders() (orders [numOrders][3][]uint32, used uint3
 			list = permutation(list, natural, orders[o][c], places[o][c][0], low)
 		}
 		var w bitWriter
-		writeTokens(&w, list, 8)
+		writeTokens(&w, slices.Clone(list), 8)
 		if gain > float32(w.len()) {
 			used |= 1 << o
 			ts = append(ts, list...)
@@ -600,14 +616,20 @@ func (e *lossyEncoder) write() []byte {
 	all := append(append(dcs, infos...), alphas...)
 	streams := make([][]token, len(all))
 	par.Each(len(all), o.Workers, func(i int) {
-		var s neighbours
-		streams[i] = s.tokens(nil, t, all[i].channels, all[i].id)
+		n := 0
+		for _, c := range all[i].channels {
+			n += c.w * c.h
+		}
+		s := neighbourPool.Get().(*neighbours)
+		streams[i] = s.tokens(tokenPool.Get(n)[:0], t, all[i].channels, all[i].id)
+		neighbourPool.Put(s)
 	})
 	code := newCode(streams, len(t.leaves), modularConfig, o.Workers)
 	code.write(w)
 	put := func(w *bitWriter, i int) {
 		new(modularHeader).write(w)
 		code.stream(w, streams[i])
+		tokenPool.Put(streams[i])
 	}
 	if len(alphas) == 1 {
 		put(w, 2*dcGroups)
@@ -641,6 +663,7 @@ func (e *lossyEncoder) write() []byte {
 	par.Each(groups, o.Workers, func(g int) {
 		w := part(2 + dcGroups + g)
 		ac.stream(w, acs[g])
+		tokenPool.Put(acs[g])
 		if len(alphas) > 1 {
 			put(w, 2*dcGroups+g)
 		}

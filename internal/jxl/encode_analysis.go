@@ -4,6 +4,7 @@ import (
 	"math"
 	"sync"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -108,40 +109,76 @@ func (e *lossyEncoder) toXYB(cs []*channel) {
 			copy(e.color[c].row(y), e.color[c].row(h.ch-1))
 		}
 	}
+	for _, c := range cs[:e.info.colors()] {
+		c.release()
+	}
 }
 
 // sharpen makes up for the smoothing of the decoder, by two steps towards
-// what the smoothing turns into the image.
+// what the smoothing turns into the image. It works in place, on bands of rows
+// that take the ones next to them from a copy.
 func (e *lossyEncoder) sharpen() {
 	const a, b = 0.115169525, 0.061248592
 	const k = 1 / (1 + 4*(a+b))
+	const band, near = 64, 2
 	par.Each(3, e.o.Workers, func(c int) {
 		in := &e.color[c]
 		w, h := in.w, in.h
-		cur, out := *in, newPlane(w, h)
 		size := w + 2*pad
 		for y := range h {
 			extend(in.padded(y), w)
 		}
-		for range 2 {
-			e.rows(h, func(lo, hi int) {
-				tmp := make([]float32, size)
-				for y := lo; y < hi; y++ {
-					smoothRow(tmp, cur.padded(max(y-1, 0)), cur.padded(y), cur.padded(min(y+1, h-1)), w, k, a*k, b*k)
-					o, p, q, s := out.padded(y)[pad:][:w], in.row(y), cur.row(y), tmp[pad:][:w]
-					for x := range o {
-						o[x] = q[x] + (p[x] - s[x])
-					}
-					extend(out.padded(y), w)
-				}
-			})
-			if &cur.all[0] == &in.all[0] {
-				cur, out = out, newPlane(w, h)
-			} else {
-				cur, out = out, cur
+		bands := ceilDiv(h, band)
+		// Two rows above and two below the start of each band.
+		edges := mem.Float32.Get(bands * 2 * near * size)
+		edge := func(i, j int) []float32 { return edges[(i*2*near+j)*size:][:size] }
+		for i := 1; i < bands; i++ {
+			for j := range 2 * near {
+				copy(edge(i, j), in.padded(min(i*band-near+j, h-1)))
 			}
 		}
-		e.color[c] = cur
+		par.Each(bands, e.o.Workers, func(i int) {
+			lo, hi := i*band, min((i+1)*band, h)
+			from := func(y int) []float32 {
+				y = min(max(y, 0), h-1)
+				if y < lo {
+					return edge(i, y-lo+near)
+				}
+				if y >= hi {
+					return edge(i+1, y-hi+near)
+				}
+				return in.padded(y)
+			}
+			space := mem.Float32.Get(5 * size)
+			tmp := space[4*size:]
+			// The rows after the first step, which needs one more on each side.
+			once := func(y int) []float32 { return space[(y&3)*size:][:size] }
+			step := func(o, now, want []float32) {
+				o, now, want = o[pad:][:w], now[pad:][:w], want[pad:][:w]
+				for x, s := range tmp[pad:][:w] {
+					o[x] = now[x] + (want[x] - s)
+				}
+			}
+			first := func(y int) {
+				if y < 0 || y >= h {
+					return
+				}
+				m := from(y)
+				smoothRow(tmp, from(y-1), m, from(y+1), w, k, a*k, b*k)
+				step(once(y), m, m)
+				extend(once(y), w)
+			}
+			first(lo - 1)
+			first(lo)
+			for y := lo; y < hi; y++ {
+				first(y + 1)
+				smoothRow(tmp, once(max(y-1, 0)), once(y), once(min(y+1, h-1)), w, k, a*k, b*k)
+				o := in.padded(y)
+				step(o, once(y), o)
+			}
+			mem.Float32.Put(space)
+		})
+		mem.Float32.Put(edges)
 	})
 }
 
@@ -185,7 +222,7 @@ func (s *analysis) group(g int) {
 	}
 	b := &s.e.groups[g]
 	for c := range b.coefs {
-		b.coefs[c] = make([]int16, bw*bh*64)
+		b.coefs[c] = mem.Int16.Zeroed(bw * bh * 64)
 	}
 	s.at = 0
 	s.e.eachBlock(g, func(kind, x, y int) { s.encode(b, kind, x, y) })

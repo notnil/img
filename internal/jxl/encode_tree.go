@@ -4,6 +4,7 @@ import (
 	"math/bits"
 	"slices"
 
+	"github.com/notnil/img/internal/mem"
 	"github.com/notnil/img/internal/par"
 )
 
@@ -124,7 +125,19 @@ func gather(all []stream, cfg *learnConfig, workers int) *sampleSet {
 	par.Each(len(all), workers, func(i int) {
 		p := &parts[i]
 		p.props, p.symbol, p.raw = make([][]int32, len(cfg.props)), make([][]uint8, len(cfg.preds)), make([][]uint8, len(cfg.preds))
-		var n neighbours
+		n := neighbourPool.Get().(*neighbours)
+		defer neighbourPool.Put(n)
+		// Room for the expected number of samples, and some more.
+		room := 1024
+		for _, c := range all[i].channels {
+			room += c.w*c.h/every*5/4 + c.w
+		}
+		for k := range p.props {
+			p.props[k] = mem.Int32.Get(room)[:0]
+		}
+		for k := range p.symbol {
+			p.symbol[k], p.raw[k] = mem.Bytes.Get(room)[:0], mem.Bytes.Get(room)[:0]
+		}
 		m := modular{channels: all[i].channels}
 		seed := uint32(i)*2654435761 + 12345
 		for ci, c := range all[i].channels {
@@ -189,9 +202,15 @@ func gather(all []stream, cfg *learnConfig, workers int) *sampleSet {
 	})
 	s.limits, s.bucket = make([][]int32, len(cfg.props)), make([][]uint8, len(cfg.props))
 	for k := range cfg.preds {
-		var a, b []uint8
+		n := 0
+		for i := range parts {
+			n += len(parts[i].symbol[k])
+		}
+		a, b := mem.Bytes.Get(n)[:0], mem.Bytes.Get(n)[:0]
 		for i := range parts {
 			a, b = append(a, parts[i].symbol[k]...), append(b, parts[i].raw[k]...)
+			mem.Bytes.Put(parts[i].symbol[k])
+			mem.Bytes.Put(parts[i].raw[k])
 		}
 		s.symbol, s.raw = append(s.symbol, a), append(s.raw, b)
 		if len(a) > 0 {
@@ -203,16 +222,18 @@ func gather(all []stream, cfg *learnConfig, workers int) *sampleSet {
 		s.scale = float32(total) / float32(s.n)
 	}
 	par.Each(len(cfg.props), workers, func(k int) {
-		v := make([]int32, 0, s.n)
+		v := mem.Int32.Get(s.n)[:0]
 		for i := range parts {
 			v = append(v, parts[i].props[k]...)
+			mem.Int32.Put(parts[i].props[k])
 		}
 		s.limits[k] = quantiles(v, cfg.buckets)
-		s.bucket[k] = make([]uint8, len(v))
+		s.bucket[k] = mem.Bytes.Get(len(v))
 		for i, x := range v {
 			at, _ := slices.BinarySearch(s.limits[k], x)
 			s.bucket[k][i] = uint8(at)
 		}
+		mem.Int32.Put(v)
 	})
 	return s
 }
@@ -253,10 +274,10 @@ type learnNode struct {
 
 func xlog(v uint32) float32 { return float32(float32(v) * log2(v)) }
 
-// learn splits the samples as long as that saves bits.
+// learn splits the samples as long as that saves bits, and releases them.
 func (s *sampleSet) learn(threshold float32, workers int) *tree {
 	t := &tree{nodes: []treeNode{{}}}
-	order := make([]int32, s.n)
+	order := mem.Int32.Get(s.n)
 	for i := range order {
 		order[i] = int32(i)
 	}
@@ -293,7 +314,7 @@ func (s *sampleSet) learn(threshold float32, workers int) *tree {
 			leaves++
 			// Values above the limit come first.
 			part, b := order[n.lo:n.hi], s.bucket[n.prop]
-			sorted := make([]int32, 0, len(part))
+			sorted := mem.Int32.Get(len(part))[:0]
 			for _, k := range part {
 				if int(b[k]) > n.limit {
 					sorted = append(sorted, k)
@@ -306,6 +327,7 @@ func (s *sampleSet) learn(threshold float32, workers int) *tree {
 				}
 			}
 			copy(part, sorted)
+			mem.Int32.Put(sorted)
 			child := uint32(len(t.nodes))
 			t.nodes[n.at] = treeNode{s.props[n.prop], s.limits[n.prop][n.limit], child}
 			t.nodes = append(t.nodes, treeNode{}, treeNode{})
@@ -313,6 +335,14 @@ func (s *sampleSet) learn(threshold float32, workers int) *tree {
 		}
 		level = next
 		par.Each(len(level), workers, func(i int) { s.measure(&level[i], order) })
+	}
+	mem.Int32.Put(order)
+	for k := range s.bucket {
+		mem.Bytes.Put(s.bucket[k])
+	}
+	for k := range s.symbol {
+		mem.Bytes.Put(s.symbol[k])
+		mem.Bytes.Put(s.raw[k])
 	}
 	return t
 }
@@ -357,7 +387,8 @@ func (s *sampleSet) split(n *learnNode, prop int, order []int32) learnNode {
 		count[b[i]&(maxBuckets-1)]++
 	}
 	symbols := s.symbols
-	h := make([]uint32, size*symbols)
+	h := mem.Uint32.Zeroed(size * symbols)
+	defer mem.Uint32.Put(h)
 	for k := range s.preds {
 		if k > 0 {
 			clear(h)

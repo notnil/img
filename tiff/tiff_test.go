@@ -3,6 +3,7 @@ package tiff
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"testing"
 
 	"github.com/notnil/img/internal/testimg"
@@ -96,4 +97,29 @@ func FuzzDecode(f *testing.F) {
 		}
 		DecodeBytes(data)
 	})
+}
+
+// YCbCr pixels may have more samples than three, which once read past the end
+// of a row.
+func TestYCbCrExtraSamples(t *testing.T) {
+	m := image.NewNRGBA(image.Rect(0, 0, 33, 9))
+	for i := range m.Pix {
+		m.Pix[i] = 128
+	}
+	var b bytes.Buffer
+	if err := Encode(&b, m, &Options{Compression: Uncompressed}); err != nil {
+		t.Fatal(err)
+	}
+	rgb := []byte{6, 1, 3, 0, 1, 0, 0, 0, 2, 0} // photometric interpretation 2
+	if bytes.Count(b.Bytes(), rgb) != 1 {
+		t.Fatal("the photometric tag is not where it should be")
+	}
+	data := bytes.Replace(b.Bytes(), rgb, []byte{6, 1, 3, 0, 1, 0, 0, 0, 6, 0}, 1)
+	got, err := DecodeBytes(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := color.RGBAModel.Convert(got.At(32, 8)); c != (color.RGBA{128, 128, 128, 255}) {
+		t.Errorf("last pixel is %v", c)
+	}
 }

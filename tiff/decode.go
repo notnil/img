@@ -436,7 +436,7 @@ func (l *layout) block(f *file, s *scratch, c canvas, src [][]byte, i, planes, b
 	}
 	rb, rows := l.rowBytes(), l.blockRows(by)
 	if l.photo == photoYCbCr && !l.planar {
-		rb = (l.blockW + l.subH - 1) / l.subH * (l.subH*l.subV + 2)
+		rb = (l.blockW + l.subH - 1) / l.subH * (l.subH*l.subV + l.spp - 1)
 		rows = (rows + l.subV - 1) / l.subV
 	}
 	size := rb * rows
@@ -882,7 +882,7 @@ func (l *layout) ycbcr(raw []byte, rb int, out []byte, stride, w, h int) {
 	for y := range h {
 		row := raw[y/l.subV*rb:]
 		for x := range w {
-			u := row[x/l.subH*unit:][:unit]
+			u := row[x/l.subH*unit:][:l.subH*l.subV+2] // extra samples may follow
 			yy := level(u[y%l.subV*l.subH+x%l.subH], r[0], r[1], 255)
 			cb := level(u[l.subH*l.subV], r[2], r[3], 127)
 			cr := level(u[l.subH*l.subV+1], r[4], r[5], 127)

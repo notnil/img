@@ -83,3 +83,22 @@ func TestWorkers(t *testing.T) {
 		}
 	}
 }
+
+func TestLossy(t *testing.T) {
+	for _, size := range [][2]int{{1, 1}, {8, 8}, {40, 31}, {256, 256}, {257, 100}, {600, 270}} {
+		for name, m := range images(size[0], size[1]) {
+			for _, q := range []int{10, 90, 100} {
+				t.Run(fmt.Sprintf("%s/%dx%d/%d", name, size[0], size[1], q), func(t *testing.T) {
+					t.Parallel()
+					got, err := DecodeBytes(encode(t, m, &Options{Quality: q}))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if p := testimg.PSNR(got, m); p < map[int]float64{10: 17, 90: 25, 100: 33}[q] {
+						t.Errorf("PSNR %.1f", p)
+					}
+				})
+			}
+		}
+	}
+}

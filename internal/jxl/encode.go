@@ -243,5 +243,8 @@ func load(m image.Image, workers int) (*Info, []*channel) {
 // Encode makes a codestream from an image of at least one pixel.
 func Encode(m image.Image, o EncodeOptions) []byte {
 	info, channels := load(m, o.Workers)
-	return encodeLossless(info, channels, &o)
+	if o.Lossless {
+		return encodeLossless(info, channels, &o)
+	}
+	return encodeLossy(info, channels, &o)
 }

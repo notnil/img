@@ -87,6 +87,30 @@ func TestKernels(t *testing.T) {
 		if !slices.Equal(g[0][pad:pad+n], h[0][pad:pad+n]) {
 			bad["smoothRow"]++
 		}
+		for i := range 3 {
+			for x, v := range f[i] {
+				g[i][x], h[i][x] = abs(v), abs(v)
+			}
+		}
+		toXYB(g[0], g[1], g[2])
+		toXYBScalar(h[0], h[1], h[2])
+		if !slices.Equal(g[0], h[0]) || !slices.Equal(g[1], h[1]) || !slices.Equal(g[2], h[2]) {
+			bad["toXYB"]++
+		}
+		co, ys, inv := floats(64, 1), floats(64, 1), floats(64, 1)
+		for i := range inv {
+			inv[i] = 2 + abs(inv[i])
+		}
+		scale := rng.Float32() * 10
+		if rateCoefs(co, ys, inv, 0.3, scale, 4) != rateCoefsScalar(co, ys, inv, 0.3, scale, 4) {
+			bad["rateCoefs"]++
+		}
+		var qa, qb [64]int16
+		cb := slices.Clone(co)
+		if quantize(qa[:], co, ys, inv, 0.3, scale, &decodedBias[0]) != quantizeScalar(qb[:], cb, ys, inv, 0.3, scale, &decodedBias[0]) ||
+			qa != qb || !slices.Equal(co, cb) {
+			bad["quantize"]++
+		}
 		var rows [3][7][]float32
 		for i := range rows {
 			for y := range rows[i] {

@@ -88,8 +88,12 @@ func learnTree(all []stream, o *EncodeOptions) *tree {
 		}
 		return fixedTree(n, propGradient, predGradient, gradientLimits)
 	}
-	s := gather(all, &learnConfigs[min(o.Effort, 3)-2], o.Workers)
-	return s.learn(learnConfigs[min(o.Effort, 3)-2].threshold, o.Workers)
+	cfg := learnConfigs[min(o.Effort, 3)-2]
+	if !o.Lossless {
+		// These streams are a small part of the file.
+		cfg.samples = 1 << 15
+	}
+	return gather(all, &cfg, o.Workers).learn(cfg.threshold, o.Workers)
 }
 
 // gather takes samples from runs of pixels all over the image.

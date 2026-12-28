@@ -208,7 +208,10 @@ func (n *neighbours) flatten(leaves []leaf) (prop int32, pred uint8, ok bool) {
 		}
 		n.lut[i] = d.child
 	}
-	return max(prop, propGradient), pred, true
+	if prop < 0 {
+		prop = propGradient // a single leaf, so any will do
+	}
+	return prop, pred, true
 }
 
 // tokens appends the residuals of the channels of one stream.

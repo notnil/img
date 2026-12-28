@@ -14,6 +14,7 @@ func init() {
 	}
 	register(codec{format: "jxl", lib: "notnil/img", ours: true, decode: jxl.Decode, encoders: []encoder{
 		{name: "q90", lossy: true, fn: ours(jxl.Options{Quality: 90})},
+		{name: "q90 fast", lossy: true, fn: ours(jxl.Options{Quality: 90, Effort: 1})},
 		{name: "lossless", fn: ours(jxl.Options{Lossless: true})},
 		{name: "lossless fast", fn: ours(jxl.Options{Lossless: true, Effort: 1})},
 		{name: "lossless best", fn: ours(jxl.Options{Lossless: true, Effort: 3})},

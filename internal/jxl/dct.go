@@ -86,8 +86,8 @@ func forwardDCT(v, tmp []lanes, lg uint, n int) {
 }
 
 type dctScratch struct {
-	a, b [256]lanes
-	mid  []float32
+	a, b        [256]lanes
+	mid, turned []float32
 }
 
 // blockToPixels turns the coefficients of a transform into pixels. Those are

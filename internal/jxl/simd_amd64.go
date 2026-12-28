@@ -279,3 +279,109 @@ func packInts(p []uint8, r, g, b []int32) {
 	archsimd.ClearAVXUpperBits()
 	packIntsScalar(p[4*n:], r[n:], g[n:], b[n:])
 }
+
+func spread(v float32) archsimd.Float32x8 { return archsimd.BroadcastFloat32x8(v) }
+
+func cubeRootVec(x, third archsimd.Float32x8, magic archsimd.Int32x8) archsimd.Float32x8 {
+	y := x.AsInt32x8().ConvertToFloat32().Mul(third).ConvertToInt32().Add(magic).AsFloat32x8()
+	twice := x.Add(x)
+	c := y.Mul(y).Mul(y)
+	y = y.Mul(c.Add(twice)).Div(c.Add(c).Add(x))
+	c = y.Mul(y).Mul(y)
+	return y.Mul(c.Add(twice)).Div(c.Add(c).Add(x))
+}
+
+func toXYB(r, g, b []float32) {
+	n := len(r) &^ 7
+	if !hasAVX2 || n == 0 {
+		toXYBScalar(r, g, b)
+		return
+	}
+	g, b = g[:len(r)], b[:len(r)]
+	var m [9]archsimd.Float32x8
+	for i := range m {
+		m[i] = spread(absorbance[i])
+	}
+	bias, root, half, third := spread(opsinBias), spread(biasRoot), spread(0.5), spread(1.0/3)
+	magic := archsimd.BroadcastInt32x8(0x2a514067)
+	for i := 0; i < n; i += 8 {
+		pr, pg, pb := rows8(r, i), rows8(g, i), rows8(b, i)
+		v, u, w := archsimd.LoadFloat32x8Array(pr), archsimd.LoadFloat32x8Array(pg), archsimd.LoadFloat32x8Array(pb)
+		l := cubeRootVec(v.Mul(m[0]).Add(u.Mul(m[1])).Add(w.Mul(m[2])).Add(bias), third, magic).Sub(root)
+		k := cubeRootVec(v.Mul(m[3]).Add(u.Mul(m[4])).Add(w.Mul(m[5])).Add(bias), third, magic).Sub(root)
+		s := cubeRootVec(v.Mul(m[6]).Add(u.Mul(m[7])).Add(w.Mul(m[8])).Add(bias), third, magic).Sub(root)
+		l.Sub(k).Mul(half).StoreArray(pr)
+		l.Add(k).Mul(half).StoreArray(pg)
+		s.StoreArray(pb)
+	}
+	archsimd.ClearAVXUpperBits()
+	toXYBScalar(r[n:], g[n:], b[n:])
+}
+
+func rateCoefs(co, ys, inv []float32, k, scale, weight float32) float32 {
+	if !hasAVX2 {
+		return rateCoefsScalar(co, ys, inv, k, scale, weight)
+	}
+	ys, inv = ys[:len(co)], inv[:len(co)]
+	kk, sc, dead := spread(k), spread(scale), spread(deadZone)
+	fixed, root := spread(bitsNonzero), spread(bitsRoot)
+	var cost, dist, zero archsimd.Float32x8
+	for i := 0; i+8 <= len(co); i += 8 {
+		w := archsimd.LoadFloat32x8Array(rows8(inv, i))
+		v := archsimd.LoadFloat32x8Array(rows8(co, i)).Sub(archsimd.LoadFloat32x8Array(rows8(ys, i)).Mul(kk))
+		a := v.Mul(w).Mul(sc).Abs()
+		q := a.Add(dead).ConvertToInt32().ConvertToFloat32()
+		d := a.Sub(q).Div(w)
+		dist = dist.Add(d.Mul(d))
+		cost = cost.Add(fixed.Add(q.Sqrt().Mul(root)).Masked(q.Greater(zero)))
+	}
+	var c, d lanes
+	cost.StoreArray(&c)
+	dist.StoreArray(&d)
+	archsimd.ClearAVXUpperBits()
+	var sc0, sd float32
+	for i := range c {
+		sc0 += c[i]
+		sd += d[i]
+	}
+	return sc0 + float32(sd*weight)
+}
+
+func quantize(out []int16, co, ys, inv []float32, k, scale float32, bias *[2]float32) bool {
+	if !hasAVX2 {
+		return quantizeScalar(out, co, ys, inv, k, scale, bias)
+	}
+	out, ys, inv = out[:len(co)], ys[:len(co)], inv[:len(co)]
+	kk, sc, dead, one := spread(k), spread(scale), spread(deadZone), spread(1)
+	near, far := spread(bias[0]), spread(bias[1])
+	top := archsimd.BroadcastInt32x8(-1 << 31)
+	var zero archsimd.Float32x8
+	var any archsimd.Int32x8
+	for i := 0; i+16 <= len(co); i += 16 {
+		var qs [2]archsimd.Int32x8
+		for j := range qs {
+			p := rows8(co, i+8*j)
+			w := archsimd.LoadFloat32x8Array(rows8(inv, i+8*j))
+			y := archsimd.LoadFloat32x8Array(rows8(ys, i+8*j)).Mul(kk)
+			v := archsimd.LoadFloat32x8Array(p).Sub(y).Mul(w).Mul(sc)
+			sign := v.AsInt32x8().And(top)
+			q := v.Abs().Add(dead).ConvertToInt32()
+			f := q.ConvertToFloat32()
+			r := f.Sub(far.Div(f.Max(one)))
+			r = near.IfElse(f.Equal(one), r)
+			r = r.Masked(f.Greater(zero)).AsInt32x8().Xor(sign).AsFloat32x8()
+			y.Add(r.Div(w.Mul(sc))).StoreArray(p)
+			m := sign.ShiftAllRight(31)
+			qs[j] = q.Xor(m).Sub(m)
+			any = any.Or(qs[j])
+		}
+		o := qs[0].SaturateToInt16ConcatGrouped(qs[1])
+		o.AsInt32x8().Permute(archsimd.LoadUint32x8Array(&evenPairs)).AsInt16x16().StoreArray((*[16]int16)(out[i:]))
+	}
+	hit := any.Equal(any.Sub(any)).ToBits() != 255
+	archsimd.ClearAVXUpperBits()
+	return hit
+}
+
+// evenPairs puts 64-bit halves of the lanes that packing leaves in order.
+var evenPairs = [8]uint32{0, 1, 4, 5, 2, 3, 6, 7}

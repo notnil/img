@@ -24,12 +24,7 @@ type blockContexts struct {
 func (b *blockContexts) read(r *bitReader) {
 	*b = blockContexts{dcCount: 1}
 	if r.flag() {
-		b.clusters = []uint8{
-			0, 1, 2, 2, 3, 3, 4, 5, 6, 6, 6, 6, 6,
-			7, 8, 9, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14,
-			7, 8, 9, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14,
-		}
-		b.count = 15
+		b.setDefault()
 		return
 	}
 	for c := range b.dcLimits {
@@ -48,6 +43,16 @@ func (b *blockContexts) read(r *bitReader) {
 	} else if b.clusters, b.count = readClusters(r, 3*numOrders*n); b.count > 16 {
 		fail("too many block contexts")
 	}
+}
+
+func (b *blockContexts) setDefault() {
+	*b = blockContexts{dcCount: 1}
+	b.clusters = []uint8{
+		0, 1, 2, 2, 3, 3, 4, 5, 6, 6, 6, 6, 6,
+		7, 8, 9, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14,
+		7, 8, 9, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14,
+	}
+	b.count = 15
 }
 
 func (b *blockContexts) contexts() int { return b.count * (nonzeroGroups + densityContexts) }
